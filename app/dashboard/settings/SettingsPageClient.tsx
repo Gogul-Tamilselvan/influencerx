@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { TopBar } from "@/app/components";
 import { updateCreatorSettings } from "@/app/actions";
-import { CheckCircle2, AlertCircle, CircleDollarSign, Landmark, UserRound, Camera, Phone, ShieldCheck, Wallet } from "lucide-react";
+import { CheckCircle2, AlertCircle, IndianRupee, Landmark, UserRound, Camera, Phone, ShieldCheck, Wallet } from "lucide-react";
 import { useFormStatus } from "react-dom";
 
 function SubmitButton({ children, pendingText }: { children: React.ReactNode, pendingText: string }) {
@@ -42,14 +42,8 @@ export default function SettingsPage({
                 <h2 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">Creator Settings</h2>
                 <p className="text-slate-500 mt-1">Keep your profile and payment information updated for faster campaign matching and payouts.</p>
               </div>
-              <div className="grid grid-cols-2 gap-3 w-full lg:w-auto">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                  <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Phone Status</p>
-                  <p className={`mt-1 text-sm font-bold ${profile.phone_verified ? "text-emerald-600" : "text-amber-600"}`}>
-                    {profile.phone_verified ? "Verified" : "Pending"}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <div className="flex items-center justify-end w-full lg:w-auto">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 min-w-[160px]">
                   <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Payout Setup</p>
                   <p className={`mt-1 text-sm font-bold ${profile.upi_link || profile.bank_account_number ? "text-blue-600" : "text-slate-600"}`}>
                     {profile.upi_link || profile.bank_account_number ? "Configured" : "Not Added"}
@@ -75,8 +69,16 @@ export default function SettingsPage({
                 </div>
                 <div className="p-6 grid md:grid-cols-2 gap-4">
                   <label className="space-y-1.5">
+                    <span className="text-sm font-semibold text-slate-700">Profile Picture URL</span>
+                    <input name="profile_picture_url" type="url" defaultValue={profile.profile_picture_url ?? ""} className="app-input" placeholder="https://example.com/photo.jpg" />
+                  </label>
+                  <label className="space-y-1.5">
                     <span className="text-sm font-semibold text-slate-700">Full Name</span>
                     <input name="name" defaultValue={profile.name ?? ""} className="app-input" required />
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="text-sm font-semibold text-slate-700">Contact Number</span>
+                    <input name="phone" type="tel" defaultValue={profile.phone === "0000000000" ? "" : (profile.phone ?? "")} className="app-input" placeholder="+91 98765 43210" />
                   </label>
                   <label className="space-y-1.5">
                     <span className="text-sm font-semibold text-slate-700">Instagram Link</span>
@@ -103,7 +105,7 @@ export default function SettingsPage({
 
               <section className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-slate-100 bg-slate-50/60 flex items-center gap-3">
-                  <CircleDollarSign className="w-5 h-5 text-emerald-600" />
+                  <IndianRupee className="w-5 h-5 text-emerald-600" />
                   <h3 className="font-bold text-slate-900 text-lg">Payout Details</h3>
                 </div>
                 <div className="p-6 grid md:grid-cols-2 gap-4">
@@ -138,15 +140,9 @@ export default function SettingsPage({
                     <ShieldCheck className="w-5 h-5 text-blue-600" />
                     <h3 className="font-bold text-slate-900 text-base">Verification</h3>
                   </div>
-                  {profile.phone_verified ? (
-                    <span className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Verified
-                    </span>
-                  ) : (
-                    <span className="bg-amber-50 border border-amber-200 text-amber-700 px-2.5 py-1 rounded-lg text-[11px] font-bold">
-                      Pending
-                    </span>
-                  )}
+                  <span className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Verified
+                  </span>
                 </div>
                 <div className="p-6 space-y-3 text-sm">
                   <div className="rounded-xl border border-slate-200 p-4">

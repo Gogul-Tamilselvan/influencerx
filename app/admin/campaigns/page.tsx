@@ -2,10 +2,10 @@ import { requireAdmin } from "@/lib/auth";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { createCampaign } from "@/app/actions";
 import { TopBar } from "@/app/components";
-import { PlusCircle, Megaphone, Calendar, DollarSign, Tag, ArrowRight, Users, Clock, XCircle, Activity } from "lucide-react";
+import { PlusCircle, Megaphone, Calendar, IndianRupee, Tag, ArrowRight, Users, Clock, XCircle, Activity } from "lucide-react";
 import Link from "next/link";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function CampaignsPage() {
   await requireAdmin();

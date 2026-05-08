@@ -11,7 +11,7 @@ import {
   ClipboardList, 
   Check, 
   X, 
-  DollarSign, 
+  IndianRupee, 
   Award, 
   AlertCircle,
   ChevronDown
@@ -39,17 +39,21 @@ interface ApplicationWithCreator {
     followers_count: number;
     niche: string;
     location: string;
+    price_per_reel?: number | null;
   };
+  payments?: { amount: number; payment_status: string }[] | null;
 }
 
 export default function ApplicationReviewClient({ 
   applications, 
   campaignId, 
-  campaignBudget 
+  campaignBudget,
+  campaignCreatorBudget
 }: { 
   applications: ApplicationWithCreator[];
   campaignId: string;
   campaignBudget: number;
+  campaignCreatorBudget: number | null;
 }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -158,7 +162,13 @@ export default function ApplicationReviewClient({
                   <div className="flex items-center justify-between text-xs font-bold">
                     <span className="text-slate-400 flex items-center gap-2"><Clock className="w-3.5 h-3.5" /> Applied</span>
                     <span className="text-slate-700">
-                      {mounted ? new Date(app.created_at).toLocaleDateString() : 'Loading...'}
+                      {mounted ? new Date(app.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Loading...'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-400 flex items-center gap-2"><IndianRupee className="w-3.5 h-3.5" /> Rate</span>
+                    <span className="text-emerald-600">
+                      {app.creator.price_per_reel ? `₹${app.creator.price_per_reel.toLocaleString()}` : 'Not Set'}
                     </span>
                   </div>
                   <div className="pt-2 border-t border-slate-100">
@@ -273,63 +283,85 @@ export default function ApplicationReviewClient({
                   </div>
                 )}
 
-                {app.status === 'approved' && (
-                  <div className="space-y-6">
-                    <div className="p-5 rounded-2xl bg-emerald-50/50 border border-emerald-100 flex items-start gap-4">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                        <CheckCircle2 className="w-5 h-5" />
+                {app.status === 'approved' && (() => {
+                  const payoutAmt = campaignCreatorBudget ?? app.creator.price_per_reel;
+                  return (
+                    <div className="space-y-6">
+                      <div className="p-5 rounded-2xl bg-emerald-50/50 border border-emerald-100 flex items-start gap-4">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                          <CheckCircle2 className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h5 className="text-sm font-bold text-slate-900 mb-1">Submission Approved — Payout Pending</h5>
+                          <p className="text-xs font-medium text-slate-600 leading-relaxed">
+                            Creator is waiting for payment of{" "}
+                            <strong className="text-emerald-700">
+                              {payoutAmt ? `₹${Number(payoutAmt).toLocaleString()}` : 'an amount'}
+                            </strong>.
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <h5 className="text-sm font-bold text-slate-900 mb-1">Submission Approved</h5>
-                        <p className="text-xs font-medium text-slate-600 leading-relaxed">The creator's work has been approved. They are now waiting for the final payout of <strong className="text-emerald-700">₹{Number(campaignBudget).toLocaleString()}</strong>.</p>
-                      </div>
+                      <form action={markPaymentPaid} className="flex flex-col md:flex-row gap-3">
+                        <input type="hidden" name="application_id" value={app.id} />
+                        <input type="hidden" name="campaign_id" value={campaignId} />
+                        <div className="relative flex-1">
+                          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">₹</span>
+                          <input name="amount" type="number" className="app-input !bg-white !pl-8 rounded-xl border-slate-200" placeholder="Amount paid" required defaultValue={payoutAmt ?? ''} />
+                        </div>
+                        <input name="transaction_reference" className="app-input flex-[1.5] !bg-white rounded-xl border-slate-200" placeholder="Transaction Ref / UPI ID" required />
+                        <button className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 text-white font-bold px-6 py-2.5 hover:bg-indigo-700 shadow-lg shadow-indigo-600/20 transition-all active:scale-95">
+                          <IndianRupee className="w-4 h-4" /> Confirm Payment
+                        </button>
+                      </form>
                     </div>
-                    <form action={markPaymentPaid} className="flex flex-col md:flex-row gap-3">
-                      <input type="hidden" name="application_id" value={app.id} />
-                      <input type="hidden" name="campaign_id" value={campaignId} />
-                      <div className="relative flex-1">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">₹</span>
-                        <input name="amount" type="number" className="app-input !bg-white !pl-8 rounded-xl border-slate-200" placeholder="Amount paid" required defaultValue={campaignBudget} />
-                      </div>
-                      <input name="transaction_reference" className="app-input flex-[1.5] !bg-white rounded-xl border-slate-200" placeholder="Transaction Ref / UPI ID" required />
-                      <button className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 text-white font-bold px-6 py-2.5 hover:bg-indigo-700 shadow-lg shadow-indigo-600/20 transition-all active:scale-95">
-                        <DollarSign className="w-4 h-4" /> Confirm Payment
-                      </button>
-                    </form>
-                  </div>
-                )}
+                  );
+                })()}
 
-                {app.status === 'paid' && (
-                  <div className="space-y-6">
-                    <div className="p-5 rounded-2xl bg-indigo-50/50 border border-indigo-100 flex items-start gap-4">
-                      <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-                        <DollarSign className="w-5 h-5" />
+                {app.status === 'paid' && (() => {
+                  const payment = Array.isArray(app.payments) ? app.payments[0] : app.payments;
+                  return (
+                    <div className="space-y-6">
+                      <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-start gap-4">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                          <IndianRupee className="w-5 h-5" />
+                        </div>
+                        <div className="flex-1">
+                          <div className="flex items-center justify-between gap-4">
+                            <h5 className="text-sm font-bold text-slate-900">Payment Sent</h5>
+                            {payment?.amount && (
+                              <span className="text-lg font-black text-emerald-700">₹{Number(payment.amount).toLocaleString()}</span>
+                            )}
+                          </div>
+                          <p className="text-xs font-medium text-slate-600 mt-1 leading-relaxed">Payment has been marked as paid. Close this task once you've confirmed the creator's metrics.</p>
+                        </div>
                       </div>
-                      <div>
-                        <h5 className="text-sm font-bold text-slate-900 mb-1">Payment Completed</h5>
-                        <p className="text-xs font-medium text-slate-600 leading-relaxed">Payment has been marked as completed. Add any final success metrics to close this task.</p>
-                      </div>
+                      <form action={completeTask} className="flex flex-col md:flex-row gap-3">
+                        <input type="hidden" name="application_id" value={app.id} />
+                        <input type="hidden" name="campaign_id" value={campaignId} />
+                        <input name="success_metrics" className="app-input flex-[2] !bg-white rounded-xl border-slate-200" placeholder="E.g. 50k views, 2k likes, great engagement" required />
+                        <button className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-slate-900 text-white font-bold px-6 py-2.5 hover:bg-black shadow-lg shadow-slate-900/20 transition-all active:scale-95">
+                          <Award className="w-4 h-4 text-emerald-400" /> Complete Task
+                        </button>
+                      </form>
                     </div>
-                    <form action={completeTask} className="flex flex-col md:flex-row gap-3">
-                      <input type="hidden" name="application_id" value={app.id} />
-                      <input type="hidden" name="campaign_id" value={campaignId} />
-                      <input name="success_metrics" className="app-input flex-[2] !bg-white rounded-xl border-slate-200" placeholder="E.g. 50k views, 2k likes, great engagement" required />
-                      <button className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-slate-900 text-white font-bold px-6 py-2.5 hover:bg-black shadow-lg shadow-slate-900/20 transition-all active:scale-95">
-                        <Award className="w-4 h-4 text-emerald-400" /> Complete Task
-                      </button>
-                    </form>
-                  </div>
-                )}
+                  );
+                })()}
 
-                {app.status === 'completed' && (
-                  <div className="w-full h-full min-h-[160px] p-8 rounded-[1.5rem] bg-gradient-to-br from-emerald-50 to-teal-50/30 border border-emerald-100/50 flex flex-col items-center justify-center text-center">
-                    <div className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center mb-4">
-                      <Award className="w-7 h-7 text-emerald-600" />
+                {app.status === 'completed' && (() => {
+                  const payment = Array.isArray(app.payments) ? app.payments[0] : app.payments;
+                  return (
+                    <div className="w-full h-full min-h-[160px] p-8 rounded-[1.5rem] bg-gradient-to-br from-emerald-50 to-teal-50/30 border border-emerald-100/50 flex flex-col items-center justify-center text-center">
+                      <div className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center mb-4">
+                        <Award className="w-7 h-7 text-emerald-600" />
+                      </div>
+                      <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-2">Campaign Success</p>
+                      {payment?.amount && (
+                        <p className="text-2xl font-black text-emerald-700 mb-1">₹{Number(payment.amount).toLocaleString()} <span className="text-sm font-bold text-emerald-600">paid</span></p>
+                      )}
+                      <p className="text-sm text-slate-600 font-medium">This collaboration was successfully completed.</p>
                     </div>
-                    <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-2">Campaign Success</p>
-                    <p className="text-sm text-slate-600 font-medium">This collaboration was successfully completed.</p>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {app.status === 'rejected' && (
                   <div className="w-full h-full min-h-[160px] p-8 rounded-[1.5rem] bg-rose-50/50 border border-rose-100/50 flex flex-col items-center justify-center text-center">

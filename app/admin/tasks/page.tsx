@@ -9,7 +9,7 @@ import { TopBar } from "@/app/components";
 import { requireAdminOrStaff } from "@/lib/auth";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import {
-  ClipboardList, ExternalLink, Check, X, DollarSign, Award,
+  ClipboardList, ExternalLink, Check, X, IndianRupee, Award,
   User, Briefcase, Image as ImageIcon, FileText, Clock, ChevronRight,
   AlertCircle, CheckCircle2, Activity, Sparkles, Workflow
 } from "lucide-react";
@@ -42,7 +42,7 @@ const STAGES = [
   { key: "rejected",   label: "Rejected",         color: "border-red-200 bg-red-50/30",        badge: "bg-red-100 text-red-600" },
 ];
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function AdminTasksPage() {
   await requireAdminOrStaff();
@@ -270,7 +270,7 @@ export default async function AdminTasksPage() {
         {byStatus("approved").length > 0 && (
           <section>
             <h2 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-emerald-600" />
+              <IndianRupee className="w-4 h-4 text-emerald-600" />
               Approved — Process Payment
               <span className="ml-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">{byStatus("approved").length}</span>
             </h2>
@@ -299,7 +299,7 @@ export default async function AdminTasksPage() {
                         className="app-input !py-2.5 text-sm flex-1 bg-white" />
                     </div>
                     <button className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 text-white text-sm font-bold hover:bg-emerald-600 hover:shadow-lg hover:shadow-emerald-500/20 transition-all active:scale-95">
-                      <DollarSign className="w-4 h-4" /> Confirm Payout
+                      <IndianRupee className="w-4 h-4" /> Confirm Payout
                     </button>
                   </form>
                 </div>

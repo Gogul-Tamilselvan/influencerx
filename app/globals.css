@@ -233,6 +233,7 @@ body {
   flex-direction: column;
   width: 100%;
   transition: margin-left 0.3s ease;
+  overflow-x: hidden;
 }
 
 @media (min-width: 768px) {
@@ -468,10 +469,16 @@ body {
 
 .top-bar {
   background: transparent;
-  padding: 24px 32px 12px 32px;
+  padding: 16px 20px 8px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+@media (min-width: 768px) {
+  .top-bar {
+    padding: 24px 32px 12px 32px;
+  }
 }
 
 /* ═══════════════════════════════════════

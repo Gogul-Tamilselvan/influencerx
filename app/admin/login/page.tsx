@@ -17,8 +17,10 @@ export default function AdminLoginPage() {
       const fd = new FormData(e.currentTarget);
       await adminLogin(fd);
     } catch (err: any) {
+      if (err?.message === "NEXT_REDIRECT") {
+        throw err;
+      }
       setError(err?.message ?? "Login failed. Please try again.");
-    } finally {
       setLoading(false);
     }
   }

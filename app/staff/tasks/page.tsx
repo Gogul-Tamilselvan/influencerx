@@ -5,7 +5,7 @@ import { TopBar } from "@/app/components";
 import { ClipboardList, ExternalLink, Check } from "lucide-react";
 import Link from "next/link";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 type RelationName = { name?: string } | { name?: string }[] | null;
 type RelationCampaign = { title?: string; brand_name?: string } | { title?: string; brand_name?: string }[] | null;

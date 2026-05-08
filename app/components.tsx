@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, LayoutDashboard, Briefcase, Users, FileText, Menu, DollarSign, Settings, Sparkles, Shield, Activity, UserCog } from "lucide-react";
+import { LogOut, LayoutDashboard, Briefcase, Users, FileText, Menu, IndianRupee, Settings, Sparkles, Shield, Activity, UserCog, Bell, Inbox, Workflow } from "lucide-react";
 import { signOut } from "@/app/actions";
 
 /* ═══════════════════════════════════════
@@ -14,8 +14,11 @@ export function AdminSidebar() {
   const links = [
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
     { href: "/admin/creators", label: "Creator Review", icon: Users },
+    { href: "/admin/applications", label: "Apply Requests", icon: Inbox },
     { href: "/admin/campaigns", label: "Campaigns", icon: Briefcase },
     { href: "/admin/tasks", label: "Task Pipeline", icon: FileText },
+    { href: "/admin/notices", label: "Notices", icon: Bell },
+    { href: "/admin/earnings", label: "Financials", icon: IndianRupee },
     { href: "/admin/staff", label: "Staff & Work", icon: UserCog },
   ];
 
@@ -112,12 +115,14 @@ export function StaffSidebar() {
 /* ═══════════════════════════════════════
    CREATOR SIDEBAR
 ═══════════════════════════════════════ */
-export function CreatorSidebar({ profile }: { profile?: { name: string, niche: string } }) {
+export function CreatorSidebar({ profile }: { profile?: { name: string, niche: string, profile_picture_url?: string | null } }) {
   const pathname = usePathname();
 
   const links = [
     { href: "/dashboard", label: "My Dashboard", icon: LayoutDashboard },
     { href: "/dashboard/campaigns", label: "Browse Campaigns", icon: Briefcase },
+    { href: "/dashboard/workflow", label: "Active Workflow", icon: Workflow },
+    { href: "/dashboard/earnings", label: "Earnings", icon: IndianRupee },
     { href: "/dashboard/settings", label: "Settings", icon: Settings },
   ];
 
@@ -152,9 +157,13 @@ export function CreatorSidebar({ profile }: { profile?: { name: string, niche: s
       <div className="p-4 border-t border-slate-100/90 space-y-3">
         {profile && (
           <div className="creator-profile-card">
-            <div className="w-11 h-11 rounded-2xl bg-blue-100 flex items-center justify-center text-blue-700 font-extrabold">
-              {profile.name.charAt(0).toUpperCase()}
-            </div>
+            {profile.profile_picture_url ? (
+              <img src={profile.profile_picture_url} alt={profile.name} className="w-11 h-11 rounded-2xl object-cover shrink-0" />
+            ) : (
+              <div className="w-11 h-11 rounded-2xl bg-blue-100 flex items-center justify-center text-blue-700 font-extrabold shrink-0">
+                {profile.name.charAt(0).toUpperCase()}
+              </div>
+            )}
             <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-slate-900 truncate">{profile.name}</p>
               <p className="text-xs text-slate-500 truncate">{profile.niche}</p>
@@ -181,7 +190,7 @@ export function TopBar({ title, subtitle }: { title: string, subtitle?: string }
   const pathname = usePathname();
   const isAdmin = pathname.startsWith("/admin");
   const isStaff = pathname.startsWith("/staff");
-  const badgeText = isAdmin ? "Admin Workspace" : isStaff ? "Staff Workspace" : "UPI Linked";
+  const badgeText = isAdmin ? "Admin Workspace" : isStaff ? "Staff Workspace" : "Creator Workspace";
 
   return (
     <header className="top-bar">
@@ -190,8 +199,8 @@ export function TopBar({ title, subtitle }: { title: string, subtitle?: string }
           <Menu className="w-6 h-6" />
         </label>
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{title}</h1>
-          {subtitle && <p className="text-sm text-slate-500 mt-1">{subtitle}</p>}
+          <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">{title}</h1>
+          {subtitle && <p className="text-[11px] md:text-sm text-slate-500 mt-0.5 md:mt-1">{subtitle}</p>}
         </div>
       </div>
       <div className="flex items-center gap-4">
@@ -202,7 +211,7 @@ export function TopBar({ title, subtitle }: { title: string, subtitle?: string }
               ? "bg-sky-50 text-sky-700 border-sky-100"
               : "bg-emerald-50 text-emerald-700 border-emerald-100/50"
         }`}>
-          <DollarSign className="w-3.5 h-3.5" />
+          <IndianRupee className="w-3.5 h-3.5" />
           <span className="text-xs font-bold">{badgeText}</span>
         </div>
       </div>
@@ -222,7 +231,7 @@ export function StatCard({ label, value, icon, color = "blue" }: { label: string
   };
 
   return (
-    <div className="app-card hover:-translate-y-1 hover:shadow-md cursor-default group flex flex-col justify-between h-[120px]">
+    <div className="app-card hover:-translate-y-1 hover:shadow-md cursor-default group flex flex-col justify-between min-h-[120px]">
       <div className={`flex items-center transition-transform group-hover:scale-105 ${colors[color]}`}>
         {icon}
       </div>

@@ -7,7 +7,7 @@ import {
   Briefcase, CheckCircle2, AlertCircle, LayoutDashboard,
   TrendingUp, Activity, MapPin,
   Clock, Check, UserCheck, Sparkles, IndianRupee, Mail, ChevronRight,
-  Wallet, Settings2, Plus, BarChart3
+  Wallet, Settings2, Plus, BarChart3, Bell, X
 } from "lucide-react";
 import Link from "next/link";
 
@@ -23,7 +23,7 @@ interface ApplicationRow {
   campaign: CampaignRelation;
 }
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function CreatorDashboard({
   searchParams,
@@ -134,7 +134,7 @@ export default async function CreatorDashboard({
   }
 
   /* ─── APPROVED DASHBOARD ─── */
-  const [{ data: campaigns }, { data: applications }, { data: appliedCampaigns }] = await Promise.all([
+  const [{ data: campaigns }, { data: applications }, { data: appliedCampaigns }, { data: paymentsData }] = await Promise.all([
     supabase.from("campaigns").select("*").eq("status", "open").range(from, to).order("created_at", { ascending: false }),
     supabase.from("applications")
       .select("id, status, post_link, caption, review_feedback, submission_images, campaign:campaigns(title)")
@@ -143,8 +143,15 @@ export default async function CreatorDashboard({
       .range(from, to),
     supabase.from("applications")
       .select("campaign_id")
-      .eq("creator_id", profile.id)
+      .eq("creator_id", profile.id),
+    supabase.from("payments")
+      .select("id, amount, payment_status, created_at, applications!inner(creator_id, campaign:campaigns(title, brand_name))")
+      .eq("applications.creator_id", profile.id)
+      .order("created_at", { ascending: false })
   ]);
+
+  const totalEarnings = paymentsData?.filter(p => p.payment_status === 'paid').reduce((sum, p) => sum + Number(p.amount), 0) ?? 0;
+  const pendingEarnings = paymentsData?.filter(p => p.payment_status === 'pending').reduce((sum, p) => sum + Number(p.amount), 0) ?? 0;
 
   const appliedIds = new Set(appliedCampaigns?.map(a => a.campaign_id) ?? []);
 
@@ -175,15 +182,36 @@ export default async function CreatorDashboard({
   return (
     <>
       <TopBar title="Dashboard" subtitle={`Welcome back, ${profile.name}!`} />
-      <main className="p-6 md:p-10 space-y-6 bg-[#f8fafc] min-h-screen">
-        <section className="bg-white rounded-3xl border border-slate-200 p-5 md:p-7 shadow-sm">
-          <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-6">
-            <div className="flex items-start gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-blue-600 flex items-center justify-center text-white text-xl font-bold shadow-sm">
-                {profile.name.charAt(0).toUpperCase()}
-              </div>
+      <main className="p-3 md:p-10 space-y-4 md:space-y-6 bg-[#f8fafc] min-h-screen">
+
+        {/* ── Admin Notice Banner ─────────────────────────── */}
+        {(profile as any).notice && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 md:p-5 flex items-start gap-3 md:gap-4 shadow-sm">
+            <div className="w-8 h-8 md:w-10 md:h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 border border-amber-200">
+              <Bell className="w-4 h-4 md:w-5 md:h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-black text-amber-700 uppercase tracking-widest mb-1">
+                {(profile as any).notice_title || "Notice from Admin"}
+              </p>
+              <p className="text-sm font-medium text-amber-900 leading-relaxed whitespace-pre-wrap">
+                {(profile as any).notice}
+              </p>
+            </div>
+          </div>
+        )}
+        <section className="bg-white rounded-3xl border border-slate-200 p-4 md:p-7 shadow-sm">
+          <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5 md:gap-6">
+            <div className="flex items-start gap-3 md:gap-4">
+              {profile.profile_picture_url ? (
+                <img src={profile.profile_picture_url} alt={profile.name} className="w-12 h-12 md:w-14 md:h-14 rounded-2xl object-cover shadow-sm shrink-0" />
+              ) : (
+                <div className="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-blue-600 flex items-center justify-center text-white text-lg md:text-xl font-bold shadow-sm shrink-0">
+                  {profile.name.charAt(0).toUpperCase()}
+                </div>
+              )}
               <div>
-                <h2 className="text-2xl font-bold text-slate-900">{profile.name}</h2>
+                <h2 className="text-xl md:text-2xl font-bold text-slate-900">{profile.name}</h2>
                 <div className="flex flex-wrap items-center gap-2 mt-2 text-xs font-semibold text-slate-500">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1">
                     <MapPin className="w-3.5 h-3.5" />
@@ -239,116 +267,42 @@ export default async function CreatorDashboard({
           </div>
         </section>
 
-        <section className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <section className="grid grid-cols-2 xl:grid-cols-5 gap-3 md:gap-4">
           {[
             { label: "Open Campaigns", value: campaigns?.length ?? 0, icon: Briefcase, tone: "text-blue-600 bg-blue-50" },
             { label: "Active Tasks", value: activeTasks, icon: Activity, tone: "text-indigo-600 bg-indigo-50" },
             { label: "In Review", value: submittedTasks, icon: TrendingUp, tone: "text-amber-600 bg-amber-50" },
-            { label: "Completed", value: completedTasks, icon: Wallet, tone: "text-emerald-600 bg-emerald-50" },
+            { label: "Completed", value: completedTasks, icon: CheckCircle2, tone: "text-teal-600 bg-teal-50" },
+            { label: "Total Earnings", value: `₹${totalEarnings.toLocaleString()}`, icon: Wallet, tone: "text-emerald-600 bg-emerald-50", subtext: pendingEarnings > 0 ? `+ ₹${pendingEarnings.toLocaleString()} pending` : undefined },
           ].map((item) => (
-            <div key={item.label} className="bg-white border border-slate-200 rounded-2xl p-4 md:p-5 shadow-sm">
+            <div key={item.label} className="bg-white border border-slate-200 rounded-2xl p-3 md:p-5 shadow-sm">
               <div className="flex items-start justify-between">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{item.label}</p>
-                <span className={`w-9 h-9 rounded-xl inline-flex items-center justify-center ${item.tone}`}>
-                  <item.icon className="w-4 h-4" />
+                <p className="text-[10px] md:text-xs font-semibold text-slate-500 uppercase tracking-wider">{item.label}</p>
+                <span className={`w-7 h-7 md:w-9 md:h-9 rounded-xl inline-flex items-center justify-center ${item.tone}`}>
+                  <item.icon className="w-3.5 h-3.5 md:w-4 md:h-4" />
                 </span>
               </div>
-              <p className="mt-5 text-2xl font-extrabold text-slate-900">{item.value}</p>
+              <p className="mt-3 md:mt-5 text-lg md:text-2xl font-extrabold text-slate-900">{item.value}</p>
+              {item.subtext && <p className="text-[9px] md:text-[10px] font-bold text-amber-600 mt-1">{item.subtext}</p>}
             </div>
           ))}
         </section>
 
-        <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-          <div className="xl:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <h3 className="font-bold text-slate-900 flex items-center gap-2">
-                <LayoutDashboard className="w-4 h-4 text-blue-600" />
-                Active Workflow
-              </h3>
-              <span className="text-xs font-bold text-slate-500 bg-white border border-slate-200 px-2 py-1 rounded-md">{safeApplications.length} total</span>
-            </div>
-
-            <div className="w-full">
-              <div className="grid grid-cols-12 gap-4 px-5 py-3 border-b border-slate-100 bg-slate-50/40 text-xs font-bold text-slate-400 uppercase tracking-wider">
-                <div className="col-span-6">Campaign</div>
-                <div className="col-span-3">Status</div>
-                <div className="col-span-3 text-right">Stage</div>
-              </div>
-
-              <div className="divide-y divide-slate-100">
-                {safeApplications.length === 0 ? (
-                  <div className="py-12 text-center text-sm font-medium text-slate-400">No active tasks found.</div>
-                ) : (
-                  safeApplications.map((app) => (
-                    <div key={app.id} className="p-5 hover:bg-slate-50/50 transition-colors">
-                      <div className="grid grid-cols-12 gap-4 items-center">
-                        <div className="col-span-6 flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-blue-50 to-indigo-50 text-blue-600 shrink-0 flex items-center justify-center border border-blue-100">
-                            <Briefcase className="w-3.5 h-3.5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-900 text-sm truncate">{app.campaignTitle}</p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">{statusMeta[app.status]?.note ?? "Campaign workflow update available"}</p>
-                          </div>
-                        </div>
-                        <div className="col-span-3">
-                          <span className={`inline-flex items-center px-2.5 py-1 rounded-full border text-[10px] font-bold ${statusMeta[app.status]?.tone ?? "bg-slate-100 text-slate-700 border-slate-200"}`}>
-                            {statusMeta[app.status]?.label ?? app.status}
-                          </span>
-                        </div>
-                        <div className="col-span-3 flex justify-end">
-                          <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                            {app.status === "active" || app.status === "rejected" ? "Action Needed" : "Tracking"}
-                          </span>
-                        </div>
-                      </div>
-
-                      {(app.status === "active" || app.status === "rejected") && (
-                        <TaskSubmissionForm
-                          applicationId={app.id}
-                          status={app.status as "active" | "rejected"}
-                          reviewFeedback={app.review_feedback}
-                        />
-                      )}
-
-                      {app.status === "submitted" && (
-                        <div className="mt-3 ml-11 pl-4 border-l-2 border-amber-100">
-                          <div className="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-100">
-                            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                            <p className="text-xs font-bold text-amber-700">Submission under review by admin.</p>
-                          </div>
-                        </div>
-                      )}
-                      {app.status === "resubmitted" && (
-                        <div className="mt-3 ml-11 pl-4 border-l-2 border-blue-100">
-                          <div className="flex items-center gap-2 p-3 rounded-xl bg-blue-50 border border-blue-100">
-                            <AlertCircle className="w-4 h-4 text-blue-600 shrink-0" />
-                            <p className="text-xs font-bold text-blue-700">Resubmission under review.</p>
-                          </div>
-                        </div>
-                      )}
-                      <PaymentStatusBadge status={app.status} />
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="xl:col-span-4 bg-white border border-slate-200 rounded-2xl flex flex-col h-fit shadow-sm overflow-hidden">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+        <section className="grid grid-cols-1 gap-6">
+          <div className="bg-white border border-slate-200 rounded-2xl flex flex-col h-fit shadow-sm overflow-hidden">
+            <div className="p-4 md:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <h3 className="font-bold text-slate-900 text-sm">Recommended Campaigns</h3>
               <Link href="/dashboard/campaigns" className="text-xs font-bold text-blue-600 hover:underline">
                 View All
               </Link>
             </div>
 
-            <div className="overflow-y-auto p-4 space-y-3 max-h-[700px]">
+            <div className="overflow-y-auto p-3 md:p-4 space-y-3 max-h-[700px]">
               {campaigns?.length === 0 ? (
                 <div className="py-8 text-center text-sm font-medium text-slate-400">No campaigns available.</div>
               ) : (
                 campaigns?.map((c) => (
-                  <div key={c.id} className="p-4 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/40 transition-colors group">
+                  <div key={c.id} className="p-3 md:p-4 rounded-xl border border-slate-200 hover:border-blue-200 hover:bg-blue-50/40 transition-colors group">
                     <div className="flex items-start justify-between mb-1">
                       <p className="font-bold text-slate-900 text-sm leading-tight group-hover:text-blue-600 transition-colors pr-2">{c.title}</p>
                     </div>
@@ -356,8 +310,14 @@ export default async function CreatorDashboard({
 
                     <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-white">
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Budget</p>
-                        <span className="font-extrabold text-emerald-600 text-sm">₹{Number(c.budget ?? 0).toLocaleString()}</span>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Payout</p>
+                        <span className="font-extrabold text-emerald-600 text-sm">
+                          {c.creator_budget 
+                            ? `₹${Number(c.creator_budget).toLocaleString()}`
+                            : profile.price_per_reel 
+                              ? `₹${Number(profile.price_per_reel).toLocaleString()}`
+                              : 'Contact admin'}
+                        </span>
                       </div>
                       {appliedIds.has(c.id) ? (
                         <div className="flex items-center gap-1.5 py-1.5 px-3 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 text-[10px] font-bold">
@@ -378,6 +338,8 @@ export default async function CreatorDashboard({
             </div>
           </div>
         </section>
+
+
       </main>
     </>
   );

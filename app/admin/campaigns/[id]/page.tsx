@@ -4,7 +4,7 @@ import { closeCampaign } from "@/app/actions";
 import { 
   Megaphone, 
   Calendar, 
-  DollarSign, 
+  IndianRupee, 
   Target, 
   Users, 
   CheckCircle2, 
@@ -17,13 +17,15 @@ import {
   Award,
   X,
   Check,
-  Activity
+  Activity,
+  Briefcase,
+  Wallet
 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import ApplicationReviewClient from "./ApplicationReviewClient";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 interface ApplicationWithCreator {
   id: string;
@@ -71,7 +73,8 @@ export default async function CampaignDetailPage({
       review_feedback, 
       submission_images,
       created_at,
-      creator:users!applications_creator_id_fkey(name, instagram_link, followers_count, niche, location)
+      creator:users!applications_creator_id_fkey(name, instagram_link, followers_count, niche, location, price_per_reel),
+      payments(amount, payment_status)
     `)
     .eq("campaign_id", id)
     .order("created_at", { ascending: false });
@@ -85,6 +88,18 @@ export default async function CampaignDetailPage({
     processing: safeApps.filter(a => ['active', 'submitted', 'resubmitted', 'approved', 'paid'].includes(a.status)).length,
     completed: safeApps.filter(a => a.status === 'completed').length,
   };
+
+  const confirmedPayouts = safeApps.reduce((acc, app) => {
+    const payment = (app as any).payments?.[0];
+    if (payment?.payment_status === 'paid') return acc + Number(payment.amount);
+    return acc;
+  }, 0);
+  
+  // Margin = Brand Budget - Creator Budget (what we set per campaign)
+  const creatorBudget = campaign.creator_budget ? Number(campaign.creator_budget) : null;
+  const estimatedMargin = creatorBudget !== null 
+    ? Number(campaign.budget) - creatorBudget 
+    : Number(campaign.budget) - confirmedPayouts;
 
   return (
     <>
@@ -125,11 +140,19 @@ export default async function CampaignDetailPage({
 
               <div className="flex gap-4 overflow-x-auto pb-2 scrollbar-hide">
                 <div className="px-6 py-5 rounded-2xl border backdrop-blur-md min-w-[150px] bg-white/5 border-white/10">
-                  <p className="text-[10px] font-black text-white/50 uppercase tracking-widest mb-1">Total Budget</p>
+                  <p className="text-[10px] font-black text-white/50 uppercase tracking-widest mb-1 flex items-center gap-1.5"><Briefcase className="w-3 h-3" /> Brand Budget</p>
                   <p className="text-3xl font-black text-emerald-400">₹{Number(campaign.budget).toLocaleString()}</p>
                 </div>
                 <div className="px-6 py-5 rounded-2xl border backdrop-blur-md min-w-[150px] bg-white/5 border-white/10">
-                  <p className="text-[10px] font-black text-white/50 uppercase tracking-widest mb-1">Deadline</p>
+                  <p className="text-[10px] font-black text-white/50 uppercase tracking-widest mb-1 flex items-center gap-1.5"><IndianRupee className="w-3 h-3" /> Creator Payout</p>
+                  <p className="text-3xl font-black text-amber-400">₹{campaign.creator_budget ? Number(campaign.creator_budget).toLocaleString() : '—'}</p>
+                </div>
+                <div className="px-6 py-5 rounded-2xl border backdrop-blur-md min-w-[150px] bg-white/5 border-white/10">
+                  <p className="text-[10px] font-black text-white/50 uppercase tracking-widest mb-1 flex items-center gap-1.5"><Wallet className="w-3 h-3" /> Margin</p>
+                  <p className="text-3xl font-black text-indigo-300">₹{estimatedMargin.toLocaleString()}</p>
+                </div>
+                <div className="px-6 py-5 rounded-2xl border backdrop-blur-md min-w-[150px] bg-white/5 border-white/10">
+                  <p className="text-[10px] font-black text-white/50 uppercase tracking-widest mb-1 flex items-center gap-1.5"><Calendar className="w-3 h-3" /> Deadline</p>
                   <p className="text-xl font-black text-white mt-2">{new Date(campaign.deadline).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
                 </div>
               </div>
@@ -230,7 +253,8 @@ export default async function CampaignDetailPage({
         <ApplicationReviewClient 
           applications={safeApps} 
           campaignId={id} 
-          campaignBudget={Number(campaign.budget)} 
+          campaignBudget={Number(campaign.budget)}
+          campaignCreatorBudget={campaign.creator_budget ? Number(campaign.creator_budget) : null}
         />
 
       </main>

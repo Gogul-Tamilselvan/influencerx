@@ -1,10 +1,11 @@
 import { createServerSupabase } from "@/lib/supabase/server";
 import { requireInfluencerApproved } from "@/lib/auth";
 import { TopBar } from "@/app/components";
-import { Briefcase, IndianRupee, Calendar, CheckCircle2, ArrowLeft, Building2, Send, Sparkles, CircleDashed } from "lucide-react";
+import { Briefcase, IndianRupee, Calendar, CheckCircle2, ArrowLeft, Building2, Sparkles, CircleDashed } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { applyToCampaign } from "@/app/actions";
+import { ApplyButton } from "./ApplyButton";
 
 export default async function CampaignDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const profile = await requireInfluencerApproved();
@@ -22,10 +23,50 @@ export default async function CampaignDetailsPage({ params }: { params: Promise<
   // Check if already applied
   const { data: existingApp } = await supabase
     .from("applications")
-    .select("*")
+    .select("*, payments(payment_status)")
     .eq("campaign_id", campaign.id)
     .eq("creator_id", profile.id)
     .maybeSingle();
+
+  let statusConfig = {
+    title: "Application Submitted",
+    desc: "You already applied for this campaign. We will notify you if selected.",
+    tone: "bg-blue-50 border-blue-100 text-blue-900",
+    iconTone: "text-blue-500",
+    icon: CheckCircle2
+  };
+
+  if (existingApp) {
+    switch (existingApp.status) {
+      case 'active':
+        statusConfig = { title: "Application Approved", desc: "You are selected! Please check your tasks to submit deliverables.", tone: "bg-indigo-50 border-indigo-100 text-indigo-900", iconTone: "text-indigo-500", icon: Sparkles };
+        break;
+      case 'submitted':
+      case 'resubmitted':
+        statusConfig = { title: "Under Review", desc: "Your deliverables have been submitted and are waiting for admin review.", tone: "bg-amber-50 border-amber-100 text-amber-900", iconTone: "text-amber-500", icon: CircleDashed };
+        break;
+      case 'approved':
+        statusConfig = { title: "Deliverables Approved", desc: "Your work was approved. Awaiting payment processing.", tone: "bg-emerald-50 border-emerald-100 text-emerald-900", iconTone: "text-emerald-500", icon: CheckCircle2 };
+        break;
+      case 'rejected':
+        statusConfig = { title: "Needs Revision", desc: "Your deliverables need changes. Please check feedback.", tone: "bg-rose-50 border-rose-100 text-rose-900", iconTone: "text-rose-500", icon: CircleDashed };
+        break;
+      case 'completed':
+        const payment = Array.isArray(existingApp.payments) ? existingApp.payments[0] : existingApp.payments;
+        const isPaid = payment?.payment_status === 'paid';
+        statusConfig = { 
+          title: isPaid ? "Campaign Completed (Paid)" : "Campaign Completed (Payment Pending)", 
+          desc: isPaid ? "Task finished and payment has been received." : "Task finished. Awaiting final payment clearance.", 
+          tone: "bg-teal-50 border-teal-100 text-teal-900", 
+          iconTone: "text-teal-500", 
+          icon: CheckCircle2 
+        };
+        break;
+      default:
+        // 'applied'
+        break;
+    }
+  }
 
   return (
     <>
@@ -62,8 +103,14 @@ export default async function CampaignDetailsPage({ params }: { params: Promise<
                   <IndianRupee className="w-8 h-8" />
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Budget</p>
-                  <p className="text-lg font-bold text-slate-900">₹{campaign.budget.toLocaleString()}</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Campaign Payout</p>
+                  <p className="text-lg font-bold text-slate-900">
+                    {campaign.creator_budget 
+                      ? `₹${Number(campaign.creator_budget).toLocaleString()}`
+                      : profile.price_per_reel 
+                        ? `₹${Number(profile.price_per_reel).toLocaleString()} (your rate)`
+                        : "Contact admin"}
+                  </p>
                 </div>
               </div>
               <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center gap-4">
@@ -72,7 +119,7 @@ export default async function CampaignDetailsPage({ params }: { params: Promise<
                 </div>
                 <div>
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Deadline</p>
-                  <p className="text-lg font-bold text-slate-900">{new Date(campaign.deadline).toLocaleDateString()}</p>
+                  <p className="text-lg font-bold text-slate-900">{new Date(campaign.deadline).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
                 </div>
               </div>
             </div>
@@ -100,18 +147,13 @@ export default async function CampaignDetailsPage({ params }: { params: Promise<
                 Application Status
               </h3>
               {existingApp ? (
-                <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-6 text-center">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                  <h3 className="font-bold text-emerald-900 text-lg">Application Submitted</h3>
-                  <p className="text-emerald-700 mt-1">You already applied for this campaign. We will notify you if selected.</p>
+                <div className={`border rounded-2xl p-6 text-center ${statusConfig.tone}`}>
+                  <statusConfig.icon className={`w-8 h-8 mx-auto mb-2 ${statusConfig.iconTone}`} />
+                  <h3 className="font-bold text-lg">{statusConfig.title}</h3>
+                  <p className="mt-1 opacity-90">{statusConfig.desc}</p>
                 </div>
               ) : (
-                <form action={applyToCampaign}>
-                  <input type="hidden" name="campaign_id" value={campaign.id} />
-                  <button type="submit" className="app-button w-full flex items-center justify-center gap-2 text-base py-3.5">
-                    <Send className="w-5 h-5" /> Apply for Campaign
-                  </button>
-                </form>
+                <ApplyButton campaignId={campaign.id} />
               )}
             </div>
           </div>

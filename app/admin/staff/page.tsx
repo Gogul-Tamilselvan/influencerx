@@ -15,7 +15,7 @@ import {
   Users,
 } from "lucide-react";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 const workTypes = [
   { value: "creator_review", label: "Creator Review" },

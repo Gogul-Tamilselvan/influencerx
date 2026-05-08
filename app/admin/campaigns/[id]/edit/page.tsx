@@ -5,7 +5,7 @@ import { Megaphone, ArrowLeft, Save } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function EditCampaignPage({
   params,
@@ -62,18 +62,33 @@ export default async function EditCampaignPage({
                 <textarea name="deliverables" className="app-input w-full bg-slate-50 border-slate-200 focus:bg-white transition-colors min-h-[120px] resize-none" defaultValue={campaign.deliverables} required />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2 block">Budget / Payout (₹)</label>
-                  <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</span>
-                    <input name="budget" type="number" className="app-input w-full bg-slate-50 border-slate-200 focus:bg-white transition-colors !pl-8" defaultValue={campaign.budget} required />
+              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-5 space-y-4">
+                <p className="text-xs font-black text-indigo-700 uppercase tracking-widest flex items-center gap-2">
+                  💰 Pricing (Admin Only — Creators cannot see these)
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2 block">Brand Budget (₹)</label>
+                    <p className="text-[11px] text-slate-500 mb-2">Total amount charged to the brand</p>
+                    <div className="relative">
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</span>
+                      <input name="budget" type="number" className="app-input w-full bg-white border-slate-200 focus:bg-white transition-colors !pl-8" defaultValue={campaign.budget} required />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2 block">Creator Payout (₹)</label>
+                    <p className="text-[11px] text-slate-500 mb-2">Amount you pay out to creators</p>
+                    <div className="relative">
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</span>
+                      <input name="creator_budget" type="number" className="app-input w-full bg-white border-slate-200 focus:bg-white transition-colors !pl-8" defaultValue={campaign.creator_budget ?? ''} placeholder="Leave blank to use brand budget" />
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <label className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2 block">Application Deadline</label>
-                  <input name="deadline" type="date" className="app-input w-full bg-slate-50 border-slate-200 focus:bg-white transition-colors" defaultValue={campaign.deadline ? new Date(campaign.deadline).toISOString().split('T')[0] : ''} required />
-                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-black text-slate-700 uppercase tracking-widest mb-2 block">Application Deadline</label>
+                <input name="deadline" type="date" className="app-input w-full bg-slate-50 border-slate-200 focus:bg-white transition-colors" defaultValue={campaign.deadline ? new Date(campaign.deadline).toISOString().split('T')[0] : ''} required />
               </div>
 
               <div>

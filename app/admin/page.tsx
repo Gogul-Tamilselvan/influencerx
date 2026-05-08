@@ -3,14 +3,14 @@ import { createAdminSupabase } from "@/lib/supabase/admin";
 import { approveCreator, rejectCreator } from "@/app/actions";
 import { TopBar } from "@/app/components";
 import { 
-  Users, Megaphone, ClipboardList, DollarSign, Clock, 
-  CheckCircle, TrendingUp, Activity, ArrowRight, Zap,
+  Users, Megaphone, ClipboardList, IndianRupee, Clock, 
+  CheckCircle, TrendingUp, Activity, ArrowRight,
   BarChart3, CreditCard, AlertCircle, ChevronRight, Briefcase,
-  XCircle, Filter, Eye, LayoutDashboard, Inbox
+  XCircle, Filter, Eye, LayoutDashboard, Inbox, Wallet
 } from "lucide-react";
 import Link from "next/link";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function AdminDashboardPage() {
   await requireAdmin();
@@ -31,7 +31,9 @@ export default async function AdminDashboardPage() {
     { data: recentCreators },
     { data: recentActivity },
     { data: awaitingPayment },
-    { data: pendingReviewCreators }
+    { data: pendingReviewCreators },
+    { data: allCampaignsData },
+    { data: allPaymentsData }
   ] = await Promise.all([
     supabase.from("users").select("*", { count: "exact", head: true }).eq("role", "creator").eq("status", "pending"),
     supabase.from("users").select("*", { count: "exact", head: true }).eq("role", "creator").eq("status", "approved"),
@@ -51,16 +53,18 @@ export default async function AdminDashboardPage() {
       .order("updated_at", { ascending: false })
       .limit(8),
     supabase.from("applications")
-      .select("id, status, campaigns(title, brand_name, budget), users!applications_creator_id_fkey(name, email)")
+      .select("id, status, campaigns(title, brand_name, budget, creator_budget), users!applications_creator_id_fkey(name, email, price_per_reel)")
       .eq("status", "approved")
       .order("updated_at", { ascending: false })
-      .limit(5),
+      .limit(10),
     supabase.from("users")
       .select("id, name, email, niche, followers_count, status, created_at")
       .eq("role", "creator")
       .eq("status", "pending")
       .order("created_at", { ascending: true })
-      .limit(5)
+      .limit(5),
+    supabase.from("campaigns").select("budget, creator_budget"),
+    supabase.from("payments").select("amount, payment_status")
   ]);
 
   const totalCreators = (pendingCreators ?? 0) + (approvedCreators ?? 0) + (rejectedCreators ?? 0);
@@ -68,11 +72,36 @@ export default async function AdminDashboardPage() {
   const totalTasks = (appliedTasks ?? 0) + (activeTasks ?? 0) + (submittedTasks ?? 0) + (approvedTasks ?? 0) + (paidTasks ?? 0) + (completedTasks ?? 0);
   const needsAttention = (pendingCreators ?? 0) + (appliedTasks ?? 0) + (submittedTasks ?? 0);
 
+  const totalBrandRevenue = allCampaignsData?.reduce((acc, c) => acc + (Number((c as any).budget) || 0), 0) ?? 0;
+  // Budgeted: what we planned to pay creators
+  const budgetedCreatorPayouts = allCampaignsData?.reduce((acc, c) => {
+    const cb = (c as any).creator_budget;
+    return acc + (cb !== null && cb !== undefined ? Number(cb) : 0);
+  }, 0) ?? 0;
+  // Actual: what we actually paid out (only 'paid' payment records)
+  const totalCreatorPayouts = allPaymentsData?.filter((p: any) => p.payment_status === 'paid').reduce((acc, p) => acc + (Number(p.amount) || 0), 0) ?? 0;
+  // Profit = Brand Revenue - actual payouts made
+  const totalAdminProfit = totalBrandRevenue - totalCreatorPayouts;
+
+  // Sum of all creator payouts currently awaiting payment (status = approved)
+  const totalDueAmount = (awaitingPayment ?? []).reduce((acc: number, app: any) => {
+    const campaign = Array.isArray(app.campaigns) ? app.campaigns[0] : app.campaigns;
+    const creator = Array.isArray(app.users) ? app.users[0] : app.users;
+    const amount = campaign?.creator_budget ?? creator?.price_per_reel ?? 0;
+    return acc + Number(amount);
+  }, 0);
+
   const kpiCards = [
-    { label: "Total Creators", value: totalCreators, icon: Users, tone: "text-violet-600 bg-violet-50" },
-    { label: "All Campaigns", value: totalCampaigns, icon: Megaphone, tone: "text-blue-600 bg-blue-50" },
-    { label: "Total Tasks", value: totalTasks, icon: ClipboardList, tone: "text-emerald-600 bg-emerald-50" },
-    { label: "Payments Due", value: approvedTasks ?? 0, icon: DollarSign, tone: "text-amber-600 bg-amber-50" },
+    { label: "Total Creators", value: totalCreators, icon: Users, tone: "text-blue-600 bg-blue-50", subtext: undefined as string | undefined },
+    { label: "All Campaigns", value: totalCampaigns, icon: Megaphone, tone: "text-indigo-600 bg-indigo-50", subtext: undefined as string | undefined },
+    { label: "Total Tasks", value: totalTasks, icon: ClipboardList, tone: "text-emerald-600 bg-emerald-50", subtext: undefined as string | undefined },
+    { 
+      label: "Payments Due", 
+      value: approvedTasks ?? 0, 
+      icon: IndianRupee, 
+      tone: (approvedTasks ?? 0) > 0 ? "text-rose-600 bg-rose-50" : "text-amber-600 bg-amber-50",
+      subtext: (approvedTasks ?? 0) > 0 && totalDueAmount > 0 ? `₹${totalDueAmount.toLocaleString()} pending` : undefined
+    },
   ];
 
   return (
@@ -80,32 +109,130 @@ export default async function AdminDashboardPage() {
       <TopBar title="Admin Dashboard" subtitle="Platform overview and key metrics" />
       <main className="p-6 md:p-10 space-y-6 bg-[#f8fafc] min-h-screen">
 
-        {needsAttention > 0 && (
-          <section className="rounded-3xl p-7 relative overflow-hidden bg-gradient-to-r from-violet-700 via-indigo-700 to-blue-700 shadow-xl shadow-indigo-600/20 text-white">
-             <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 70% 50%, white 2px, transparent 2px)", backgroundSize: "32px 32px" }} />
-             <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-               <div className="flex items-center gap-5">
-                 <div className="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/30">
-                   <Zap className="w-7 h-7 text-amber-300" />
-                 </div>
-                 <div>
-                   <h2 className="text-xl font-extrabold tracking-tight">{needsAttention} items need attention</h2>
-                   <p className="text-indigo-100 font-medium">
-                     {pendingCreators ?? 0} KYC pending · {appliedTasks ?? 0} new applications · {submittedTasks ?? 0} reviews
-                   </p>
-                 </div>
-               </div>
-               <div className="flex gap-3">
-                 <Link href="/admin/creators" className="bg-white text-indigo-700 px-5 py-2.5 rounded-xl font-bold hover:bg-indigo-50 transition-all flex items-center gap-2 group shadow-lg">
-                   Review KYC
-                 </Link>
-                 <Link href="/admin/tasks" className="bg-indigo-800 text-white px-5 py-2.5 rounded-xl font-bold hover:bg-indigo-900 transition-all flex items-center gap-2 group shadow-lg border border-white/15">
-                   Review Tasks
-                 </Link>
-               </div>
-             </div>
-          </section>
+        {/* Contextual alert cards — one per action type */}
+        {((pendingCreators ?? 0) > 0 || (appliedTasks ?? 0) > 0 || (submittedTasks ?? 0) > 0 || (approvedTasks ?? 0) > 0) && (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+
+            {/* KYC Pending */}
+            {(pendingCreators ?? 0) > 0 && (
+              <div className="flex items-center gap-4 bg-amber-50 border border-amber-200 rounded-2xl p-5 shadow-sm">
+                <div className="w-12 h-12 rounded-xl bg-amber-100 flex items-center justify-center shrink-0 border border-amber-200">
+                  <Clock className="w-6 h-6 text-amber-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-black text-amber-700 uppercase tracking-widest">KYC Pending</p>
+                  <p className="text-2xl font-extrabold text-amber-900 leading-tight">{pendingCreators}</p>
+                  <p className="text-[11px] text-amber-600 font-medium">creator{(pendingCreators ?? 0) > 1 ? 's' : ''} awaiting verification</p>
+                </div>
+                <Link href="/admin/creators" className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm">
+                  Review
+                </Link>
+              </div>
+            )}
+
+            {/* New Campaign Applications */}
+            {(appliedTasks ?? 0) > 0 && (
+              <div className="flex items-center gap-4 bg-blue-50 border border-blue-200 rounded-2xl p-5 shadow-sm">
+                <div className="w-12 h-12 rounded-xl bg-blue-100 flex items-center justify-center shrink-0 border border-blue-200">
+                  <Inbox className="w-6 h-6 text-blue-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-black text-blue-700 uppercase tracking-widest">New Applications</p>
+                  <p className="text-2xl font-extrabold text-blue-900 leading-tight">{appliedTasks}</p>
+                  <p className="text-[11px] text-blue-600 font-medium">campaign application{(appliedTasks ?? 0) > 1 ? 's' : ''} to review</p>
+                </div>
+                <Link href="/admin/campaigns" className="shrink-0 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm">
+                  Review
+                </Link>
+              </div>
+            )}
+
+            {/* Submitted Tasks */}
+            {(submittedTasks ?? 0) > 0 && (
+              <div className="flex items-center gap-4 bg-teal-50 border border-teal-200 rounded-2xl p-5 shadow-sm">
+                <div className="w-12 h-12 rounded-xl bg-teal-100 flex items-center justify-center shrink-0 border border-teal-200">
+                  <ClipboardList className="w-6 h-6 text-teal-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-black text-teal-700 uppercase tracking-widest">Task Submissions</p>
+                  <p className="text-2xl font-extrabold text-teal-900 leading-tight">{submittedTasks}</p>
+                  <p className="text-[11px] text-teal-600 font-medium">deliverable{(submittedTasks ?? 0) > 1 ? 's' : ''} waiting for review</p>
+                </div>
+                <Link href="/admin/tasks" className="shrink-0 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm">
+                  Review
+                </Link>
+              </div>
+            )}
+            {/* Payments Due */}
+            {(approvedTasks ?? 0) > 0 && (
+              <div className="flex items-center gap-4 bg-rose-50 border border-rose-200 rounded-2xl p-5 shadow-sm">
+                <div className="w-12 h-12 rounded-xl bg-rose-100 flex items-center justify-center shrink-0 border border-rose-200">
+                  <IndianRupee className="w-6 h-6 text-rose-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-black text-rose-700 uppercase tracking-widest">Payments Due</p>
+                  <p className="text-2xl font-extrabold text-rose-900 leading-tight">
+                    {totalDueAmount > 0 ? `₹${totalDueAmount.toLocaleString()}` : `${approvedTasks} creator${(approvedTasks ?? 0) > 1 ? 's' : ''}`}
+                  </p>
+                  <p className="text-[11px] text-rose-600 font-medium">
+                    {approvedTasks} creator{(approvedTasks ?? 0) > 1 ? 's' : ''} waiting for payout
+                  </p>
+                </div>
+                <Link href="/admin/campaigns" className="shrink-0 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm">
+                  Pay Now
+                </Link>
+              </div>
+            )}
+
+          </div>
         )}
+
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Total Brand Revenue */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm relative overflow-hidden group">
+            <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-indigo-500/5 to-blue-500/5 rounded-bl-full -z-0 group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative z-10">
+              <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1 flex items-center gap-2">
+                <Briefcase className="w-3.5 h-3.5 text-indigo-500" /> Total Brand Revenue
+              </p>
+              <p className="text-2xl font-extrabold text-slate-900">₹{totalBrandRevenue.toLocaleString()}</p>
+              <p className="text-[10px] text-slate-400 font-medium mt-1">Across all {totalCampaigns} campaigns</p>
+            </div>
+          </div>
+
+          {/* Creator Payouts — actual paid */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm relative overflow-hidden group">
+            <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-amber-500/5 to-orange-500/5 rounded-bl-full -z-0 group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative z-10">
+              <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1 flex items-center gap-2">
+                <IndianRupee className="w-3.5 h-3.5 text-amber-500" /> Creator Payouts
+              </p>
+              <p className="text-2xl font-extrabold text-slate-900">₹{totalCreatorPayouts.toLocaleString()}</p>
+              {budgetedCreatorPayouts > 0 && budgetedCreatorPayouts !== totalCreatorPayouts && (
+                <p className="text-[10px] text-amber-600 font-semibold mt-1">
+                  ₹{budgetedCreatorPayouts.toLocaleString()} budgeted · ₹{(budgetedCreatorPayouts - totalCreatorPayouts).toLocaleString()} still due
+                </p>
+              )}
+              {totalCreatorPayouts === 0 && (
+                <p className="text-[10px] text-slate-400 font-medium mt-1">No payments released yet</p>
+              )}
+            </div>
+          </div>
+
+          {/* Platform Profit — based on actual payouts */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm relative overflow-hidden group">
+            <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-emerald-500/5 to-teal-500/5 rounded-bl-full -z-0 group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative z-10">
+              <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1 flex items-center gap-2">
+                <Wallet className="w-3.5 h-3.5 text-emerald-500" /> Platform Profit
+              </p>
+              <p className="text-2xl font-extrabold text-emerald-600">₹{totalAdminProfit.toLocaleString()}</p>
+              <p className="text-[10px] text-slate-400 font-medium mt-1">
+                Revenue − actual payouts made
+              </p>
+            </div>
+          </div>
+        </section>
 
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {kpiCards.map((kpi) => (
@@ -117,6 +244,7 @@ export default async function AdminDashboardPage() {
                 </span>
               </div>
               <p className="mt-4 text-2xl font-extrabold text-slate-900">{kpi.value}</p>
+              {kpi.subtext && <p className="text-[10px] font-bold text-rose-500 mt-1">{kpi.subtext}</p>}
             </div>
           ))}
         </section>
@@ -148,7 +276,7 @@ export default async function AdminDashboardPage() {
             <div className="space-y-4">
               <StatusBar label="Applied" value={appliedTasks ?? 0} total={totalTasks} color="bg-blue-400" />
               <StatusBar label="Active" value={activeTasks ?? 0} total={totalTasks} color="bg-indigo-400" />
-              <StatusBar label="Submitted" value={submittedTasks ?? 0} total={totalTasks} color="bg-purple-400" />
+              <StatusBar label="Submitted" value={submittedTasks ?? 0} total={totalTasks} color="bg-teal-400" />
               <StatusBar label="Approved (Due)" value={approvedTasks ?? 0} total={totalTasks} color="bg-amber-400" />
               <StatusBar label="Paid & Done" value={(paidTasks ?? 0) + (completedTasks ?? 0)} total={totalTasks} color="bg-emerald-500" />
             </div>

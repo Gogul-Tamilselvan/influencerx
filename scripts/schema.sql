@@ -24,6 +24,7 @@ create table if not exists public.users (
   phone_verified      boolean not null default false,
   email_verified      boolean not null default false,
   price_per_reel      numeric(10, 2) default null,
+  profile_picture_url text default null,
   upi_link            text default null,
   bank_account_name   text default null,
   bank_account_number text default null,

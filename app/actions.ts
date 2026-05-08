@@ -13,9 +13,20 @@ import {
   getCurrentUserProfile,
 } from "@/lib/auth";
 import { notifyUser } from "@/lib/notifications";
+import { setServerToast } from "@/lib/toast";
 
 function value(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
+}
+
+function requireValue(formData: FormData, key: string, label: string) {
+  const val = String(formData.get(key) ?? "").trim();
+  if (!val) throw new Error(`${label} is required.`);
+  return val;
+}
+
+function isValidEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 type ActorProfile = { id: string; role: string };
@@ -56,12 +67,24 @@ async function getApplicationCreatorId(applicationId: string, adminSupabase: Adm
 ───────────────────────────────────────────── */
 
 export async function signUpCreator(formData: FormData) {
+  const email = requireValue(formData, "email", "Email");
+  if (!isValidEmail(email)) throw new Error("Invalid email format.");
+  const password = requireValue(formData, "password", "Password");
+  if (password.length < 6) throw new Error("Password must be at least 6 characters.");
+
+  const name = requireValue(formData, "name", "Name");
+  const phone = requireValue(formData, "phone", "Phone number");
+
+  const adminSupabase = await createAdminSupabase();
+  const { data: existingUser } = await adminSupabase.from("users").select("id").eq("email", email).maybeSingle();
+  if (existingUser) {
+    throw new Error("This email is already registered.");
+  }
+
   const supabase = await createServerSupabase();
-  const email = value(formData, "email");
-  const password = value(formData, "password");
   const payload = {
-    name: value(formData, "name"),
-    phone: value(formData, "phone"),
+    name,
+    phone,
     instagram_link: value(formData, "instagram_link"),
     followers_count: Number(value(formData, "followers_count") || 0),
     niche: value(formData, "niche"),
@@ -76,8 +99,8 @@ export async function signUpCreator(formData: FormData) {
 
   if (error) throw new Error(error.message);
   if (!data.user) throw new Error("Unable to create user.");
+  if (data.session) await supabase.auth.signOut();
 
-  const adminSupabase = await createAdminSupabase();
   const { error: insertError } = await adminSupabase.from("users").upsert({
     id: data.user.id,
     email,
@@ -103,6 +126,11 @@ export async function login(formData: FormData) {
   const password = value(formData, "password");
   const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw new Error(error.message);
+
+  if (!authData.user.email_confirmed_at) {
+    await supabase.auth.signOut();
+    throw new Error("Please verify your email address before logging in. Check your inbox for the confirmation link.");
+  }
 
   let { data: profile } = await supabase
     .from("users")
@@ -219,8 +247,9 @@ export async function signOut() {
   const profile = await getCurrentUserProfile();
   const supabase = await createServerSupabase();
   const cookieStore = await cookies();
-  cookieStore.delete("signup_phone"); 
+  cookieStore.delete("signup_phone");
   await supabase.auth.signOut();
+  await setServerToast("Logged out successfully.");
   if (profile?.role === "admin" || profile?.role === "staff") {
     redirect("/admin/login");
   }
@@ -235,10 +264,17 @@ export async function createStaff(formData: FormData) {
   await requireAdmin();
   const adminSupabase = await createAdminSupabase();
 
-  const email = value(formData, "email");
-  const name = value(formData, "name");
-  const phone = value(formData, "phone");
-  const password = value(formData, "password");
+  const email = requireValue(formData, "email", "Email");
+  if (!isValidEmail(email)) throw new Error("Invalid email format.");
+  const name = requireValue(formData, "name", "Name");
+  const phone = requireValue(formData, "phone", "Phone number");
+  const password = requireValue(formData, "password", "Password");
+  if (password.length < 6) throw new Error("Password must be at least 6 characters.");
+
+  const { data: existingUser } = await adminSupabase.from("users").select("id").eq("email", email).maybeSingle();
+  if (existingUser) {
+    throw new Error("This email is already registered.");
+  }
 
   // Create auth user via admin client
   const { data: authData, error: authError } = await adminSupabase.auth.admin.createUser({
@@ -268,10 +304,9 @@ export async function createStaff(formData: FormData) {
     price_per_reel: null,
   });
 
-  if (profileError) {
-    throw new Error(profileError.message);
-  }
+  if (profileError) throw new Error(profileError.message);
 
+  await setServerToast("Staff account created successfully!");
   revalidatePath("/admin/staff");
 }
 
@@ -313,6 +348,7 @@ export async function assignStaffWork(formData: FormData) {
 
   if (error) throw new Error(error.message);
 
+  await setServerToast("Work assigned successfully!");
   revalidatePath("/admin/staff");
   revalidatePath("/staff");
 }
@@ -334,6 +370,7 @@ export async function assignCreatorToStaff(formData: FormData) {
 
   if (error) throw new Error(error.message);
 
+  await setServerToast(staffId ? "Creator assigned to staff." : "Creator unassigned from staff.");
   revalidatePath("/admin/staff");
   revalidatePath("/admin/creators");
   revalidatePath("/staff");
@@ -381,6 +418,7 @@ export async function completeMyStaffAssignment(formData: FormData) {
   const { error } = await query;
   if (error) throw new Error(error.message);
 
+  await setServerToast("Assignment marked as completed!");
   revalidatePath("/admin/staff");
   revalidatePath("/staff");
 }
@@ -390,53 +428,51 @@ export async function completeMyStaffAssignment(formData: FormData) {
 ───────────────────────────────────────────── */
 
 export async function approveCreator(formData: FormData) {
-  const profile = await requireAdminOrStaff();
-  const supabase = await createAdminSupabase();
-  const creatorId = value(formData, "creator_id");
-  await requireAssignedCreator(profile, creatorId, supabase);
-
-  const { data } = await supabase
-    .from("users")
-    .update({ status: "approved", rejection_reason: null })
-    .eq("id", creatorId)
-    .select("email, phone, name")
-    .single();
-  if (data) {
-    await notifyUser({
-      email: data.email,
-      phone: data.phone,
-      subject: "Profile approved",
-      message: `Hi ${data.name}, your creator account is approved.`,
-    });
+  try {
+    const profile = await requireAdminOrStaff();
+    const supabase = await createAdminSupabase();
+    const creatorId = value(formData, "creator_id");
+    await requireAssignedCreator(profile, creatorId, supabase);
+    const { data } = await supabase
+      .from("users")
+      .update({ status: "approved", rejection_reason: null })
+      .eq("id", creatorId)
+      .select("email, phone, name")
+      .single();
+    if (data) {
+      await notifyUser({ email: data.email, phone: data.phone, subject: "Profile approved", message: `Hi ${data.name}, your creator account is approved.` });
+    }
+    await setServerToast("Creator approved successfully!");
+    revalidatePath("/admin");
+    revalidatePath("/admin/creators");
+    revalidatePath("/staff/influencers");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to approve creator", "error");
   }
-  revalidatePath("/admin");
-  revalidatePath("/admin/creators");
-  revalidatePath("/staff/influencers");
 }
 
 export async function rejectCreator(formData: FormData) {
-  const profile = await requireAdminOrStaff();
-  const supabase = await createAdminSupabase();
-  const creatorId = value(formData, "creator_id");
-  const reason = value(formData, "reason");
-  await requireAssignedCreator(profile, creatorId, supabase);
-
-  const { data } = await supabase
-    .from("users")
-    .update({ status: "rejected", rejection_reason: reason })
-    .eq("id", creatorId)
-    .select("email, phone, name")
-    .single();
-  if (data) {
-    await notifyUser({
-      email: data.email,
-      phone: data.phone,
-      subject: "Profile rejected",
-      message: `Hi ${data.name}, profile review was rejected. Reason: ${reason || "N/A"}`,
-    });
+  try {
+    const profile = await requireAdminOrStaff();
+    const supabase = await createAdminSupabase();
+    const creatorId = value(formData, "creator_id");
+    const reason = value(formData, "reason");
+    await requireAssignedCreator(profile, creatorId, supabase);
+    const { data } = await supabase
+      .from("users")
+      .update({ status: "rejected", rejection_reason: reason })
+      .eq("id", creatorId)
+      .select("email, phone, name")
+      .single();
+    if (data) {
+      await notifyUser({ email: data.email, phone: data.phone, subject: "Profile rejected", message: `Hi ${data.name}, profile review was rejected. Reason: ${reason || "N/A"}` });
+    }
+    await setServerToast("Creator rejected.");
+    revalidatePath("/admin");
+    revalidatePath("/staff/influencers");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to reject creator", "error");
   }
-  revalidatePath("/admin");
-  revalidatePath("/staff/influencers");
 }
 
 /* ─────────────────────────────────────────────
@@ -444,20 +480,43 @@ export async function rejectCreator(formData: FormData) {
 ───────────────────────────────────────────── */
 
 export async function createCampaign(formData: FormData) {
-  const admin = await requireAdmin();
-  const supabase = await createServerSupabase();
-  await supabase.from("campaigns").insert({
-    brand_name: value(formData, "brand_name"),
-    title: value(formData, "title"),
-    deliverables: value(formData, "deliverables"),
-    budget: Number(value(formData, "budget") || 0),
-    deadline: value(formData, "deadline"),
-    requirements: value(formData, "requirements"),
-    status: "open",
-    created_by: admin.id,
-  });
-  revalidatePath("/admin/campaigns");
-  revalidatePath("/dashboard");
+  let success = false;
+  try {
+    const admin = await requireAdmin();
+    const supabase = await createServerSupabase();
+    const brand_name = requireValue(formData, "brand_name", "Brand Name");
+    const title = requireValue(formData, "title", "Campaign Title");
+    const deliverables = requireValue(formData, "deliverables", "Deliverables");
+    const requirements = requireValue(formData, "requirements", "Requirements");
+    const deadline = requireValue(formData, "deadline", "Deadline");
+    const budgetRaw = Number(value(formData, "budget") || 0);
+    if (budgetRaw < 0) throw new Error("Budget cannot be negative.");
+
+    const { error } = await supabase.from("campaigns").insert({
+      brand_name,
+      title,
+      deliverables,
+      budget: budgetRaw,
+      creator_budget: value(formData, "creator_budget") ? Number(value(formData, "creator_budget")) : null,
+      deadline,
+      requirements,
+      status: "open",
+      created_by: admin.id,
+    });
+    
+    if (error) throw new Error(error.message);
+
+    await setServerToast("Campaign successfully launched!");
+    revalidatePath("/admin/campaigns");
+    revalidatePath("/dashboard");
+    success = true;
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to launch campaign", "error");
+  }
+  
+  if (success) {
+    redirect("/admin/campaigns");
+  }
 }
 
 /* ─────────────────────────────────────────────
@@ -465,102 +524,135 @@ export async function createCampaign(formData: FormData) {
 ───────────────────────────────────────────── */
 
 export async function applyToCampaign(formData: FormData) {
-  const creator = await requireInfluencerApproved();
-  const supabase = await createServerSupabase();
-  const campaignId = value(formData, "campaign_id");
+  try {
+    const creator = await requireInfluencerApproved();
+    const supabase = await createServerSupabase();
+    const campaignId = value(formData, "campaign_id");
 
-  await supabase.from("applications").insert({
-    creator_id: creator.id,
-    campaign_id: campaignId,
-    status: "applied",
-  });
+    const { error } = await supabase.from("applications").insert({
+      creator_id: creator.id,
+      campaign_id: campaignId,
+      status: "applied",
+    });
 
-  // Keep both creator and admin views fresh after new applications.
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/campaigns");
-  revalidatePath(`/dashboard/campaigns/${campaignId}`);
-  revalidatePath("/admin");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/admin/campaigns");
-  revalidatePath(`/admin/campaigns/${campaignId}`);
-  revalidatePath("/staff/tasks");
+    if (error) throw new Error(error.message);
+
+    const { data: campaignData } = await supabase
+      .from("campaigns")
+      .select("title, brand_name")
+      .eq("id", campaignId)
+      .single();
+
+    if (creator.email && campaignData) {
+      await notifyUser({
+        email: creator.email,
+        phone: creator.phone,
+        subject: "Application Submitted Successfully",
+        message: `Hi ${creator.name}, your application for "${campaignData.title}" by ${campaignData.brand_name} has been received. We will review it and let you know if you are selected.`
+      });
+    }
+
+    await setServerToast("Applied to campaign successfully!");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/campaigns");
+    revalidatePath(`/dashboard/campaigns/${campaignId}`);
+    revalidatePath("/admin");
+    revalidatePath("/admin/tasks");
+    revalidatePath("/admin/campaigns");
+    revalidatePath(`/admin/campaigns/${campaignId}`);
+    revalidatePath("/staff/tasks");
+  } catch (err: any) {
+    await setServerToast(err.message, "error");
+  }
 }
 
 export async function submitTask(formData: FormData) {
-  const creator = await requireInfluencerApproved();
-  const supabase = await createServerSupabase();
-  const images = formData.getAll("submission_images") as string[];
-  await supabase
-    .from("applications")
-    .update({
-      status: "submitted",
-      post_link: value(formData, "post_link"),
-      caption: value(formData, "caption"),
-      submission_images: images.filter(Boolean),
-    })
-    .eq("id", value(formData, "application_id"))
-    .eq("creator_id", creator.id);
-  revalidatePath("/dashboard");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/staff/tasks");
+  try {
+    const creator = await requireInfluencerApproved();
+    const supabase = await createServerSupabase();
+    const images = formData.getAll("submission_images") as string[];
+    await supabase
+      .from("applications")
+      .update({ status: "submitted", post_link: value(formData, "post_link"), caption: value(formData, "caption"), submission_images: images.filter(Boolean) })
+      .eq("id", value(formData, "application_id"))
+      .eq("creator_id", creator.id);
+    await setServerToast("Task submitted successfully!");
+    revalidatePath("/dashboard");
+    revalidatePath("/admin/tasks");
+    revalidatePath("/staff/tasks");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to submit task", "error");
+  }
 }
 
 export async function resubmitTask(formData: FormData) {
-  const creator = await requireInfluencerApproved();
-  const supabase = await createServerSupabase();
-  const images = formData.getAll("submission_images") as string[];
-  await supabase
-    .from("applications")
-    .update({
-      status: "resubmitted",
-      post_link: value(formData, "post_link"),
-      caption: value(formData, "caption"),
-      submission_images: images.filter(Boolean),
-    })
-    .eq("id", value(formData, "application_id"))
-    .eq("creator_id", creator.id);
-  revalidatePath("/dashboard");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/staff/tasks");
+  try {
+    const creator = await requireInfluencerApproved();
+    const supabase = await createServerSupabase();
+    const images = formData.getAll("submission_images") as string[];
+    await supabase
+      .from("applications")
+      .update({ status: "resubmitted", post_link: value(formData, "post_link"), caption: value(formData, "caption"), submission_images: images.filter(Boolean) })
+      .eq("id", value(formData, "application_id"))
+      .eq("creator_id", creator.id);
+    await setServerToast("Task resubmitted successfully!");
+    revalidatePath("/dashboard");
+    revalidatePath("/admin/tasks");
+    revalidatePath("/staff/tasks");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to resubmit task", "error");
+  }
 }
 
 export async function updatePricePerReel(formData: FormData) {
-  const profile = await requireInfluencerApproved();
-  const supabase = await createServerSupabase();
-  const price = Number(value(formData, "price_per_reel"));
-  await supabase.from("users").update({ price_per_reel: price }).eq("id", profile.id);
-  revalidatePath("/dashboard");
+  try {
+    const profile = await requireInfluencerApproved();
+    const supabase = await createServerSupabase();
+    const price = Number(value(formData, "price_per_reel"));
+    if (isNaN(price) || price < 0 || price > 10000000) throw new Error("Invalid price value.");
+    await supabase.from("users").update({ price_per_reel: price }).eq("id", profile.id);
+    await setServerToast("Rate updated successfully!");
+    revalidatePath("/dashboard");
+  } catch (err: any) {
+    await setServerToast(err.message, "error");
+  }
 }
 
 export async function updateCreatorSettings(formData: FormData) {
-  const profile = await requireInfluencer();
-  const supabase = await createServerSupabase();
+  try {
+    const profile = await requireInfluencer();
+    const supabase = await createServerSupabase();
 
-  const followersCount = Number(value(formData, "followers_count") || 0);
-  const pricePerReelRaw = value(formData, "price_per_reel");
-  const pricePerReel = pricePerReelRaw ? Number(pricePerReelRaw) : null;
+    const followersCount = Number(value(formData, "followers_count") || 0);
+    const pricePerReelRaw = value(formData, "price_per_reel");
+    const pricePerReel = pricePerReelRaw ? Number(pricePerReelRaw) : null;
 
-  const updates = {
-    name: value(formData, "name"),
-    instagram_link: value(formData, "instagram_link"),
-    niche: value(formData, "niche"),
-    location: value(formData, "location"),
-    followers_count: Number.isNaN(followersCount) ? 0 : followersCount,
-    price_per_reel: pricePerReel !== null && Number.isNaN(pricePerReel) ? null : pricePerReel,
-    upi_link: value(formData, "upi_link") || null,
-    bank_account_name: value(formData, "bank_account_name") || null,
-    bank_account_number: value(formData, "bank_account_number") || null,
-    bank_ifsc_code: value(formData, "bank_ifsc_code") || null,
-    bank_name: value(formData, "bank_name") || null,
-  };
+    const updates = {
+      name: value(formData, "name"),
+      instagram_link: value(formData, "instagram_link"),
+      niche: value(formData, "niche"),
+      location: value(formData, "location"),
+      followers_count: Number.isNaN(followersCount) ? 0 : followersCount,
+      price_per_reel: pricePerReel !== null && Number.isNaN(pricePerReel) ? null : pricePerReel,
+      upi_link: value(formData, "upi_link") || null,
+      bank_account_name: value(formData, "bank_account_name") || null,
+      bank_account_number: value(formData, "bank_account_number") || null,
+      bank_ifsc_code: value(formData, "bank_ifsc_code") || null,
+      bank_name: value(formData, "bank_name") || null,
+    };
 
-  const { error } = await supabase.from("users").update(updates).eq("id", profile.id);
-  if (error) throw new Error(error.message);
+    const { error } = await supabase.from("users").update(updates).eq("id", profile.id);
+    if (error) throw new Error(error.message);
 
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/settings");
-  revalidatePath("/admin/creators");
-  revalidatePath("/staff/influencers");
+    await setServerToast("Profile settings updated.");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/settings");
+    revalidatePath("/admin/creators");
+    revalidatePath("/staff/influencers");
+  } catch (err: any) {
+    await setServerToast(err.message, "error");
+    // Don't throw so SettingsPageClient form completes and the global toaster picks it up!
+  }
 }
 
 /* ─────────────────────────────────────────────
@@ -568,74 +660,133 @@ export async function updateCreatorSettings(formData: FormData) {
 ───────────────────────────────────────────── */
 
 export async function acceptApplication(formData: FormData) {
-  const profile = await requireAdminOrStaff();
-  const supabase = await createAdminSupabase();
-  const applicationId = value(formData, "application_id");
-  const campaignId = value(formData, "campaign_id");
-  const application = await getApplicationCreatorId(applicationId, supabase);
-  await requireAssignedCreator(profile, application.creator_id, supabase);
+  try {
+    const profile = await requireAdminOrStaff();
+    const supabase = await createAdminSupabase();
+    const applicationId = value(formData, "application_id");
+    const campaignId = value(formData, "campaign_id");
+    const application = await getApplicationCreatorId(applicationId, supabase);
+    await requireAssignedCreator(profile, application.creator_id, supabase);
+    const resolvedCampaignId = campaignId || application.campaign_id || "";
+    await supabase.from("applications").update({ status: "active" }).eq("id", applicationId);
 
-  // Fetch campaign_id if not provided via form (fallback lookup)
-  const resolvedCampaignId = campaignId || application.campaign_id || "";
+    const { data: appDetails } = await supabase
+      .from("applications")
+      .select("creator:users!applications_creator_id_fkey(name, email, phone), campaign:campaigns(title)")
+      .eq("id", applicationId)
+      .single();
+      
+    if (appDetails) {
+      const creator = Array.isArray(appDetails.creator) ? appDetails.creator[0] : appDetails.creator as any;
+      const campaign = Array.isArray(appDetails.campaign) ? appDetails.campaign[0] : appDetails.campaign as any;
+      if (creator?.email) {
+        await notifyUser({
+          email: creator.email,
+          phone: creator.phone,
+          subject: "Campaign Application Accepted",
+          message: `Hi ${creator.name}, your application for "${campaign?.title}" has been accepted! You can now start working on the campaign tasks.`
+        });
+      }
+    }
 
-  await supabase.from("applications").update({ status: "active" }).eq("id", applicationId);
-
-  revalidatePath("/admin");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/admin/campaigns");
-  if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
-  revalidatePath("/staff/tasks");
-  revalidatePath("/dashboard");
+    await setServerToast("Application accepted!");
+    revalidatePath("/admin"); revalidatePath("/admin/tasks"); revalidatePath("/admin/campaigns");
+    if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
+    revalidatePath("/staff/tasks"); revalidatePath("/dashboard");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to accept application", "error");
+  }
 }
 
 export async function rejectApplication(formData: FormData) {
-  const profile = await requireAdminOrStaff();
-  const supabase = await createAdminSupabase();
-  const applicationId = value(formData, "application_id");
-  const campaignId = value(formData, "campaign_id");
-  const application = await getApplicationCreatorId(applicationId, supabase);
-  await requireAssignedCreator(profile, application.creator_id, supabase);
+  try {
+    const profile = await requireAdminOrStaff();
+    const supabase = await createAdminSupabase();
+    const applicationId = value(formData, "application_id");
+    const campaignId = value(formData, "campaign_id");
+    const application = await getApplicationCreatorId(applicationId, supabase);
+    await requireAssignedCreator(profile, application.creator_id, supabase);
+    const resolvedCampaignId = campaignId || application.campaign_id || "";
+    await supabase.from("applications").update({ status: "rejected", review_feedback: "Application was not accepted for this campaign." }).eq("id", applicationId);
 
-  // Fetch campaign_id if not provided via form (fallback lookup)
-  const resolvedCampaignId = campaignId || application.campaign_id || "";
+    const { data: appDetails } = await supabase
+      .from("applications")
+      .select("creator:users!applications_creator_id_fkey(name, email, phone), campaign:campaigns(title)")
+      .eq("id", applicationId)
+      .single();
+      
+    if (appDetails) {
+      const creator = Array.isArray(appDetails.creator) ? appDetails.creator[0] : appDetails.creator as any;
+      const campaign = Array.isArray(appDetails.campaign) ? appDetails.campaign[0] : appDetails.campaign as any;
+      if (creator?.email) {
+        await notifyUser({
+          email: creator.email,
+          phone: creator.phone,
+          subject: "Campaign Application Update",
+          message: `Hi ${creator.name}, unfortunately your application for "${campaign?.title}" was not accepted at this time.`
+        });
+      }
+    }
 
-  await supabase
-    .from("applications")
-    .update({ status: "rejected", review_feedback: "Application was not accepted for this campaign." })
-    .eq("id", applicationId);
-
-  revalidatePath("/admin");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/admin/campaigns");
-  if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
-  revalidatePath("/staff/tasks");
-  revalidatePath("/dashboard");
+    await setServerToast("Application rejected.");
+    revalidatePath("/admin"); revalidatePath("/admin/tasks"); revalidatePath("/admin/campaigns");
+    if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
+    revalidatePath("/staff/tasks"); revalidatePath("/dashboard");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to reject application", "error");
+  }
 }
 
 export async function reviewSubmission(formData: FormData) {
-  const profile = await requireAdminOrStaff();
-  const supabase = await createAdminSupabase();
-  const approved = value(formData, "decision") === "approved";
-  const status = approved ? "approved" : "rejected";
-  const feedback = value(formData, "feedback");
-  const applicationId = value(formData, "application_id");
-  const campaignId = value(formData, "campaign_id");
-  const application = await getApplicationCreatorId(applicationId, supabase);
-  await requireAssignedCreator(profile, application.creator_id, supabase);
+  try {
+    const profile = await requireAdminOrStaff();
+    const supabase = await createAdminSupabase();
+    const approved = value(formData, "decision") === "approved";
+    const status = approved ? "approved" : "rejected";
+    const feedback = value(formData, "feedback");
+    const applicationId = value(formData, "application_id");
+    const campaignId = value(formData, "campaign_id");
+    const application = await getApplicationCreatorId(applicationId, supabase);
+    await requireAssignedCreator(profile, application.creator_id, supabase);
+    const resolvedCampaignId = campaignId || application.campaign_id || "";
+    await supabase.from("applications").update({ status, review_feedback: feedback }).eq("id", applicationId);
 
-  const resolvedCampaignId = campaignId || application.campaign_id || "";
+    // Fetch creator & campaign details to send notification
+    const { data: appDetails } = await supabase
+      .from("applications")
+      .select("creator:users!applications_creator_id_fkey(name, email, phone), campaign:campaigns(title)")
+      .eq("id", applicationId)
+      .single();
 
-  await supabase
-    .from("applications")
-    .update({ status, review_feedback: feedback })
-    .eq("id", applicationId);
+    if (appDetails) {
+      const creator = Array.isArray(appDetails.creator) ? appDetails.creator[0] : appDetails.creator as any;
+      const campaign = Array.isArray(appDetails.campaign) ? appDetails.campaign[0] : appDetails.campaign as any;
+      if (creator?.email) {
+        if (approved) {
+          await notifyUser({
+            email: creator.email,
+            phone: creator.phone,
+            subject: "🎉 Work Approved — Payment Coming Soon!",
+            message: `Hi ${creator.name},\n\nGreat news! Your submitted deliverables for the campaign "${campaign?.title}" have been reviewed and approved by our team.\n\nYour payment is now being processed and will be transferred to your registered account shortly. Thank you for your hard work!`,
+          });
+        } else {
+          await notifyUser({
+            email: creator.email,
+            phone: creator.phone,
+            subject: "Submission Needs Revision",
+            message: `Hi ${creator.name},\n\nYour submission for the campaign "${campaign?.title}" requires some revisions.\n\nFeedback: ${feedback || "Please check the platform for more details."}\n\nKindly make the requested changes and resubmit your deliverables from your dashboard.`,
+          });
+        }
+      }
+    }
 
-  revalidatePath("/admin");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/admin/campaigns");
-  if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
-  revalidatePath("/staff/tasks");
-  revalidatePath("/dashboard");
+    await setServerToast(approved ? "Submission approved!" : "Submission rejected.");
+    revalidatePath("/admin"); revalidatePath("/admin/tasks"); revalidatePath("/admin/campaigns");
+    if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
+    revalidatePath("/staff/tasks"); revalidatePath("/dashboard");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to review submission", "error");
+  }
 }
 
 /* ─────────────────────────────────────────────
@@ -648,6 +799,10 @@ export async function markPaymentPaid(formData: FormData) {
   const applicationId = value(formData, "application_id");
   const campaignId = value(formData, "campaign_id");
   const amount = Number(value(formData, "amount"));
+  const txnRef = value(formData, "transaction_reference");
+
+  if (!applicationId) throw new Error("Application ID is required.");
+  if (isNaN(amount) || amount <= 0) throw new Error("Payment amount must be a positive number.");
 
   let resolvedCampaignId = campaignId;
   if (!resolvedCampaignId) {
@@ -659,17 +814,30 @@ export async function markPaymentPaid(formData: FormData) {
     resolvedCampaignId = data?.campaign_id ?? "";
   }
 
-  await supabase.from("payments").upsert({
-    application_id: applicationId,
-    amount,
-    payment_status: "paid",
-    transaction_reference: value(formData, "transaction_reference"),
-  });
+  await supabase.from("payments").upsert({ application_id: applicationId, amount, payment_status: "paid", transaction_reference: value(formData, "transaction_reference") });
   await supabase.from("applications").update({ status: "paid" }).eq("id", applicationId);
 
-  revalidatePath("/admin");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/admin/campaigns");
+  const { data: appDetails } = await supabase
+    .from("applications")
+    .select("creator:users!applications_creator_id_fkey(name, email, phone), campaign:campaigns(title)")
+    .eq("id", applicationId)
+    .single();
+    
+  if (appDetails) {
+    const creator = Array.isArray(appDetails.creator) ? appDetails.creator[0] : appDetails.creator as any;
+    const campaign = Array.isArray(appDetails.campaign) ? appDetails.campaign[0] : appDetails.campaign as any;
+    if (creator?.email) {
+      await notifyUser({
+        email: creator.email,
+        phone: creator.phone,
+        subject: "Payment Processed Successfully",
+        message: `Hi ${creator.name}, your payment of ₹${amount.toLocaleString()} for the campaign "${campaign?.title}" has been successfully processed.`
+      });
+    }
+  }
+
+  await setServerToast("Payment marked as paid!");
+  revalidatePath("/admin"); revalidatePath("/admin/tasks"); revalidatePath("/admin/campaigns");
   if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
   revalidatePath("/dashboard");
 }
@@ -690,80 +858,161 @@ export async function completeTask(formData: FormData) {
     resolvedCampaignId = data?.campaign_id ?? "";
   }
 
-  await supabase
-    .from("applications")
-    .update({
-      status: "completed",
-      performance_data: value(formData, "performance_data"),
-      success_metrics: value(formData, "success_metrics"),
-    })
-    .eq("id", applicationId);
-
-  revalidatePath("/admin");
-  revalidatePath("/admin/tasks");
-  revalidatePath("/admin/campaigns");
+  await supabase.from("applications").update({ status: "completed", performance_data: value(formData, "performance_data"), success_metrics: value(formData, "success_metrics") }).eq("id", applicationId);
+  await setServerToast("Task marked as completed!");
+  revalidatePath("/admin"); revalidatePath("/admin/tasks"); revalidatePath("/admin/campaigns");
   if (resolvedCampaignId) revalidatePath(`/admin/campaigns/${resolvedCampaignId}`);
   revalidatePath("/dashboard");
 }
 
 export async function updatePhoneNumber(phone: string) {
   const profile = await requireInfluencer();
+  if (!phone || !/^\+?[\d\s\-]{7,15}$/.test(phone)) {
+    throw new Error("Invalid phone number format.");
+  }
   const supabase = await createServerSupabase();
-  
   const { error } = await supabase
     .from("users")
-    .update({ phone: phone, phone_verified: true })
+    .update({ phone: phone.trim(), phone_verified: true })
     .eq("id", profile.id);
-
   if (error) {
     throw new Error("Failed to update phone number: " + error.message);
   }
-  
   revalidatePath("/dashboard/settings");
 }
 
 export async function closeCampaign(formData: FormData) {
-  await requireAdmin();
-  const supabase = await createServerSupabase();
-  const id = value(formData, "campaign_id");
+  try {
+    await requireAdmin();
+    const supabase = await createServerSupabase();
+    const id = value(formData, "campaign_id");
 
-  const { error } = await supabase
-    .from("campaigns")
-    .update({ status: "closed" })
-    .eq("id", id);
+    const { error } = await supabase
+      .from("campaigns")
+      .update({ status: "closed" })
+      .eq("id", id);
 
-  if (error) throw new Error(error.message);
+    if (error) throw new Error(error.message);
 
-  revalidatePath("/admin/campaigns");
-  revalidatePath(`/admin/campaigns/${id}`);
-  revalidatePath("/dashboard");
+    await setServerToast("Campaign successfully closed!");
+    revalidatePath("/admin/campaigns");
+    revalidatePath(`/admin/campaigns/${id}`);
+    revalidatePath("/dashboard");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to close campaign", "error");
+  }
 }
 
 export async function updateCampaign(formData: FormData) {
-  await requireAdmin();
-  const supabase = await createServerSupabase();
+  let success = false;
   const id = value(formData, "campaign_id");
+  try {
+    await requireAdmin();
+    const supabase = await createServerSupabase();
 
-  const updates = {
-    brand_name: value(formData, "brand_name"),
-    title: value(formData, "title"),
-    deliverables: value(formData, "deliverables"),
-    budget: Number(value(formData, "budget") || 0),
-    deadline: value(formData, "deadline"),
-    requirements: value(formData, "requirements"),
-    status: value(formData, "status"),
-  };
+    const brand_name = requireValue(formData, "brand_name", "Brand Name");
+    const title = requireValue(formData, "title", "Campaign Title");
+    const deliverables = requireValue(formData, "deliverables", "Deliverables");
+    const requirements = requireValue(formData, "requirements", "Requirements");
+    const deadline = requireValue(formData, "deadline", "Deadline");
+    const budgetRaw = Number(value(formData, "budget") || 0);
+    if (budgetRaw < 0) throw new Error("Budget cannot be negative.");
 
-  const { error } = await supabase
-    .from("campaigns")
-    .update(updates)
-    .eq("id", id);
+    const updates = {
+      brand_name,
+      title,
+      deliverables,
+      budget: budgetRaw,
+      creator_budget: value(formData, "creator_budget") ? Number(value(formData, "creator_budget")) : null,
+      deadline,
+      requirements,
+      status: value(formData, "status"),
+    };
 
-  if (error) throw new Error(error.message);
+    const { error } = await supabase
+      .from("campaigns")
+      .update(updates)
+      .eq("id", id);
 
-  revalidatePath("/admin/campaigns");
-  revalidatePath(`/admin/campaigns/${id}`);
-  revalidatePath("/dashboard");
+    if (error) throw new Error(error.message);
+
+    await setServerToast("Campaign successfully updated!");
+    revalidatePath("/admin/campaigns");
+    revalidatePath(`/admin/campaigns/${id}`);
+    revalidatePath("/dashboard");
+    success = true;
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to update campaign", "error");
+  }
   
-  redirect(`/admin/campaigns/${id}`);
+  if (success) {
+    redirect(`/admin/campaigns/${id}`);
+  }
+}
+
+/* ─────────────────────────────────────────────
+   CREATOR NOTICE ACTIONS (Admin only)
+───────────────────────────────────────────── */
+
+export async function setCreatorNotice(formData: FormData) {
+  try {
+    await requireAdmin();
+    const adminSupabase = await createAdminSupabase();
+    const creatorId = value(formData, "creator_id");
+    const notice = value(formData, "notice");
+    const noticeTitle = value(formData, "notice_title") || "Notice from Admin";
+
+    if (!creatorId || !notice) throw new Error("Creator and notice message are required.");
+
+    const { error } = await adminSupabase
+      .from("users")
+      .update({ notice, notice_title: noticeTitle })
+      .eq("id", creatorId);
+
+    if (error) throw new Error(error.message);
+
+    const { data: creator } = await adminSupabase
+      .from("users")
+      .select("name, email, phone")
+      .eq("id", creatorId)
+      .single();
+
+    if (creator?.email) {
+      await notifyUser({
+        email: creator.email,
+        phone: creator.phone,
+        subject: noticeTitle,
+        message: `Hi ${creator.name}, you have a new notice from the Admin: ${notice}`
+      });
+    }
+
+    await setServerToast("Notice sent to creator.");
+    revalidatePath("/admin/notices");
+    revalidatePath("/dashboard");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to send notice", "error");
+  }
+}
+
+export async function removeCreatorNotice(formData: FormData) {
+  try {
+    await requireAdmin();
+    const adminSupabase = await createAdminSupabase();
+    const creatorId = value(formData, "creator_id");
+
+    if (!creatorId) throw new Error("Creator ID is required.");
+
+    const { error } = await adminSupabase
+      .from("users")
+      .update({ notice: null, notice_title: null })
+      .eq("id", creatorId);
+
+    if (error) throw new Error(error.message);
+
+    await setServerToast("Notice removed.");
+    revalidatePath("/admin/notices");
+    revalidatePath("/dashboard");
+  } catch (err: any) {
+    await setServerToast(err.message || "Failed to remove notice", "error");
+  }
 }

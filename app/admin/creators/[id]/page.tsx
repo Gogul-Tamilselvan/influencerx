@@ -11,7 +11,7 @@ import {
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function CreatorPreviewPage({
   params,
@@ -222,7 +222,7 @@ export default async function CreatorPreviewPage({
                           <p className="text-sm font-bold text-blue-600 mt-1">{(app.campaign as any)?.brand_name}</p>
                           <div className="flex items-center gap-3 mt-2 text-xs font-medium text-slate-400">
                             <span className="flex items-center gap-1"><IndianRupee className="w-3 h-3" /> ₹{Number((app.campaign as any)?.budget ?? 0).toLocaleString()}</span>
-                            <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> {new Date(app.created_at).toLocaleDateString()}</span>
+                            <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> {new Date(app.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                           </div>
                         </div>
                       </div>

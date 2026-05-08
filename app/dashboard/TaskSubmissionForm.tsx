@@ -4,7 +4,7 @@ import { useState } from "react";
 import { submitTask, resubmitTask } from "@/app/actions";
 import {
   Link2, Plus, X, Send, AlertCircle, CheckCircle2,
-  Clock, DollarSign, Image as ImageIcon, FileText
+  Clock, IndianRupee, Image as ImageIcon, FileText
 } from "lucide-react";
 
 interface TaskSubmissionFormProps {
@@ -135,7 +135,7 @@ export function PaymentStatusBadge({ status }: PaymentStatusBadgeProps) {
     return (
       <div className="mt-3 ml-11 pl-4 border-l-2 border-blue-100">
         <div className="flex items-center gap-2 p-3 rounded-xl bg-blue-50 border border-blue-100">
-          <DollarSign className="w-4 h-4 text-blue-600 shrink-0" />
+          <IndianRupee className="w-4 h-4 text-blue-600 shrink-0" />
           <div>
             <p className="text-xs font-bold text-blue-700">Payment Processed!</p>
             <p className="text-xs text-blue-600 mt-0.5">Payment has been sent to your registered account.</p>

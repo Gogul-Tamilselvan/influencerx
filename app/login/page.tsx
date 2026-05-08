@@ -18,8 +18,10 @@ export default function LoginPage() {
       const fd = new FormData(e.currentTarget);
       await login(fd);
     } catch (err: any) {
+      if (err?.message === "NEXT_REDIRECT") {
+        throw err;
+      }
       setError(err?.message ?? "Login failed. Please try again.");
-    } finally {
       setLoading(false);
     }
   }

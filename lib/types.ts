@@ -26,6 +26,7 @@ export interface UserProfile {
   phone_verified: boolean;
   email_verified: boolean;
   price_per_reel: number | null;
+  profile_picture_url?: string | null;
   upi_link?: string | null;
   bank_account_name?: string | null;
   bank_account_number?: string | null;

@@ -125,11 +125,11 @@ export async function login(formData: FormData) {
   const email = value(formData, "email");
   const password = value(formData, "password");
   const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) throw new Error(error.message);
+  if (error) return { error: error.message };
 
   if (!authData.user.email_confirmed_at) {
     await supabase.auth.signOut();
-    throw new Error("Please verify your email address before logging in. Check your inbox for the confirmation link.");
+    return { error: "Please verify your email address before logging in. Check your inbox for the confirmation link." };
   }
 
   let { data: profile } = await supabase
@@ -155,7 +155,7 @@ export async function login(formData: FormData) {
       price_per_reel: null,
     });
     
-    if (upsertError) throw new Error("Profile creation failed: " + upsertError.message);
+    if (upsertError) return { error: "Profile creation failed: " + upsertError.message };
     
     const { data: newProfile } = await supabase
       .from("users")
@@ -164,16 +164,16 @@ export async function login(formData: FormData) {
       .single();
       
     profile = newProfile;
-    if (!profile) throw new Error("Profile could not be fetched after creation.");
+    if (!profile) return { error: "Profile could not be fetched after creation." };
   }
 
   if (profile?.role === "admin" || profile?.role === "staff") {
     await supabase.auth.signOut();
-    throw new Error("Please use the Admin/Staff portal to sign in.");
+    return { error: "Please use the Admin/Staff portal to sign in." };
   }
 
   if (profile?.role !== "creator" && profile?.role !== "influencer") {
-    throw new Error(`Login failed: Invalid role (${profile?.role}).`);
+    return { error: `Login failed: Invalid role (${profile?.role}).` };
   }
 
   redirect("/dashboard");
@@ -186,14 +186,14 @@ export async function adminLogin(formData: FormData) {
   const password = value(formData, "password");
 
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) throw new Error(error.message);
+  if (error) return { error: error.message };
 
   const profile = await getCurrentUserProfile();
-  if (!profile) throw new Error("Account not found. Contact administrator.");
+  if (!profile) return { error: "Account not found. Contact administrator." };
 
   if (profile.role !== "admin" && profile.role !== "staff") {
     await supabase.auth.signOut();
-    throw new Error("Access denied. Use the Influencer portal to sign in.");
+    return { error: "Access denied. Use the Influencer portal to sign in." };
   }
 
   if (profile.role === "admin") redirect("/admin");

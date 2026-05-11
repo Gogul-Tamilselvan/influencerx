@@ -13,7 +13,11 @@ export default function AdminLoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await adminLogin(fd);
+      const result = await adminLogin(fd);
+      if (result?.error) {
+        setError(result.error);
+        setLoading(false);
+      }
     } catch (err: any) {
       if (err?.message === "NEXT_REDIRECT" || err?.digest?.includes("NEXT_REDIRECT")) {
         throw err;

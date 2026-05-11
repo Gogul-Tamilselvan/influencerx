@@ -14,7 +14,11 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      await login(fd);
+      const result = await login(fd);
+      if (result?.error) {
+        setError(result.error);
+        setLoading(false);
+      }
     } catch (err: any) {
       if (err?.message === "NEXT_REDIRECT" || err?.digest?.includes("NEXT_REDIRECT")) {
         throw err;

@@ -9,15 +9,13 @@ export default function AdminLoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function action(fd: FormData) {
     setError(null);
     setLoading(true);
     try {
-      const fd = new FormData(e.currentTarget);
       await adminLogin(fd);
     } catch (err: any) {
-      if (err?.message === "NEXT_REDIRECT") {
+      if (err?.message === "NEXT_REDIRECT" || err?.digest?.includes("NEXT_REDIRECT")) {
         throw err;
       }
       setError(err?.message ?? "Login failed. Please try again.");
@@ -50,7 +48,7 @@ export default function AdminLoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form action={action} className="space-y-4">
             <div>
               <input 
                 name="email" 

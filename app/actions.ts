@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import {
@@ -91,10 +91,15 @@ export async function signUpCreator(formData: FormData) {
     location: value(formData, "location"),
   };
 
+  const headersList = await headers();
+  const host = headersList.get("host") || "localhost:3000";
+  const protocol = headersList.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
+  const baseUrl = process.env.APP_BASE_URL || `${protocol}://${host}`;
+
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: `${process.env.APP_BASE_URL}/login` },
+    options: { emailRedirectTo: `${baseUrl}/login` },
   });
 
   if (error) throw new Error(error.message);
